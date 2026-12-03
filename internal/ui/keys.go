@@ -41,7 +41,7 @@ var helpBindings = []panels.Binding{
 	{Key: "v / V", Text: "Next visualizer style"},
 	{Key: "R", Text: "Refresh the library"},
 	{Key: "?", Text: "This help"},
-	{Key: "q", Text: "Quit"},
+	{Key: "q", Text: "Quit (asks first)"},
 }
 
 func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
@@ -60,11 +60,20 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.help.HandleKey(key)
 		}
 		return nil
+	case popupQuit:
+		switch key {
+		case "y", "Y":
+			return a.quit()
+		case "n", "N":
+			a.popup = popupNone
+		}
+		return nil
 	}
 
 	switch key {
 	case "q", "Q":
-		return a.quit()
+		a.popup = popupQuit
+		return nil
 	case "?":
 		a.popup = popupHelp
 		a.help.Open()

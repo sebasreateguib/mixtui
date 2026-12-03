@@ -114,3 +114,20 @@ func (h *Help) View(screenW, screenH int) string {
 	}
 	return fill(frame.Render(width, h.rows+2, lines), theme.PopupBg)
 }
+
+// ConfirmQuit is the popup that asks whether to leave.
+type ConfirmQuit struct{}
+
+func (ConfirmQuit) View(screenW int) string {
+	width := max(40, min(52, screenW*60/100))
+	inner := width - 2
+	keys := theme.Active.Render("y") + theme.Dim.Render(" yes   ") +
+		theme.Active.Render("n") + theme.Dim.Render(" no")
+	frame := Frame{Title: "Quit", Focused: true}
+	return fill(frame.Render(width, 6, []string{
+		"",
+		Center(theme.Bold.Render("Do you really want to quit?"), inner),
+		"",
+		Center(keys, inner),
+	}), theme.PopupBg)
+}

@@ -102,6 +102,7 @@ const (
 	popupNone popup = iota
 	popupSearch
 	popupHelp
+	popupQuit
 )
 
 const (
@@ -754,6 +755,8 @@ func (a App) View() string {
 		return panels.Overlay(strings.Join(lines, "\n"), a.search.View(a.width), a.width, a.height, searchAbove)
 	case popupHelp:
 		return panels.Overlay(strings.Join(lines, "\n"), a.help.View(a.width, a.height), a.width, a.height, 0.5)
+	case popupQuit:
+		return panels.Overlay(strings.Join(lines, "\n"), panels.ConfirmQuit{}.View(a.width), a.width, a.height, 0.5)
 	default:
 		return strings.Join(lines, "\n")
 	}

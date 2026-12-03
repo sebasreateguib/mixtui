@@ -222,3 +222,38 @@ func BenchmarkVisualizerFrame(b *testing.B) {
 		a.View()
 	}
 }
+
+func TestQuitAsksFirst(t *testing.T) {
+	a := send(t, filledApp(t), press("q"))
+	if a.popup != popupQuit {
+		t.Fatalf("popup = %v, want the quit confirmation", a.popup)
+	}
+	view := ansi.Strip(a.View())
+	if !strings.Contains(view, "really want to quit") {
+		t.Fatal("the question is not shown")
+	}
+	if !strings.Contains(view, "y yes") || !strings.Contains(view, "n no") {
+		t.Fatalf("the answers are not shown:\n%s", view)
+	}
+	for _, k := range []string{"n", "N"} {
+		b := send(t, a, press(k))
+		if b.popup != popupNone {
+			t.Fatalf("%s did not close the question", k)
+		}
+	}
+	// Only y and n answer: any other key leaves the question open.
+	for _, k := range []string{"j", "q", "esc", "enter", "space"} {
+		b := send(t, a, press(k))
+		if b.popup != popupQuit {
+			t.Fatalf("%s closed the question", k)
+		}
+		if cmd := a.handleKey(press(k)); cmd != nil {
+			t.Fatalf("%s quit", k)
+		}
+	}
+	for _, k := range []string{"y", "Y"} {
+		if cmd := a.handleKey(press(k)); cmd == nil {
+			t.Fatalf("%s did not quit", k)
+		}
+	}
+}
