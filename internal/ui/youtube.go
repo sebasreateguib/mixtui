@@ -1,0 +1,375 @@
+package ui
+
+import (
+	"context"
+	"math"
+	"slices"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/sebasreateguib/applemusictui/internal/applescript"
+	"github.com/sebasreateguib/applemusictui/internal/artwork"
+	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
+	"github.com/sebasreateguib/applemusictui/internal/youtube"
+)
+
+const (
+	kindYouTube = "youtube"
+
+	ytSearchTimeout  = 45 * time.Second
+	ytResolveTimeout = 45 * time.Second
+
+	// minVideoRows is the smallest video worth showing.
+	minVideoRows = 4
+	// maxVideoShare is the largest part of the main column the video takes.
+	maxVideoShare = 0.6
+)
+
+// ytState is everything about YouTube. With it on, the main column shows the
+// video and the search results instead of the tracks and the visualizer.
+//
+// While a video is loaded the playback keys (space, n, p, + -, the progress
+// bar) act on it, and the player bar and Now Playing show it. Apple Music is
+// paused when a video starts, and a video is stopped when a track starts.
+type ytState struct {
+	on   bool
+	list panels.TrackList // search results
+
+	results   []youtube.Video
+	query     string
+	searchSeq int
+
+	queue      []youtube.Video // list the current video was started from
+	index      int             // of the current video in queue
+	pending    *youtube.Video  // being resolved, before the player has it
+	resolveSeq int
+
+	status youtube.Status // refreshed every tick
+	player *youtube.Player
+	video  *artwork.Video // nil without real images
+}
+
+type ytSearchMsg struct {
+	seq    int
+	query  string
+	videos []youtube.Video
+	err    error
+}
+
+type ytResolvedMsg struct {
+	seq    int
+	video  youtube.Video
+	stream youtube.Stream
+	err    error
+}
+
+type ytEventMsg youtube.Event
+
+func newYTState(images, frameFiles bool) ytState {
+	yt := ytState{list: panels.NewTrackList()}
+	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
+	if images {
+		yt.video = artwork.NewVideo(frameFiles)
+	}
+	video := yt.video
+	yt.player = youtube.NewPlayer(func(pix []byte, w, h int) {
+		if video != nil {
+			video.Frame(pix, w, h)
+		}
+	})
+	return yt
+}
+
+func (a App) waitYouTube() tea.Cmd {
+	events := a.yt.player.Events()
+	return func() tea.Msg { return ytEventMsg(<-events) }
+}
+
+// ytActive reports whether a video is loaded or about to be.
+func (a App) ytActive() bool { return a.yt.pending != nil || a.yt.status.Active() }
+
+// ytNowPlaying shows the video the way Apple Music tracks are shown.
+func (a App) ytNowPlaying() models.NowPlaying {
+	st := a.yt.status
+	v := st.Video
+	state := models.StateLoading
+	switch {
+	case a.yt.pending != nil:
+		v = *a.yt.pending
+		st.Position = 0
+	case st.State == youtube.Playing:
+		state = models.StatePlaying
+	case st.State == youtube.Paused:
+		state = models.StatePaused
+	}
+	return models.NowPlaying{
+		Track:      videoTrack(v),
+		State:      state,
+		Position:   st.Position,
+		Volume:     st.Volume,
+		RepeatMode: models.RepeatOff,
+	}
+}
+
+func videoTrack(v youtube.Video) models.Track {
+	return models.Track{Name: v.Title, Artist: v.Channel, Album: "YouTube", Duration: v.Duration, Format: "YouTube"}
+}
+
+// displayedNowPlaying is what the player bar and Now Playing show.
+func (a App) displayedNowPlaying() models.NowPlaying {
+	if a.ytActive() {
+		return a.ytNowPlaying()
+	}
+	return a.nowPlaying
+}
+
+func (a *App) syncNowPlayingPanel() {
+	a.nowPlayingPanel.SetNowPlaying(a.displayedNowPlaying())
+}
+
+// toggleYouTube shows or hides YouTube. Hiding it does not stop the video.
+func (a *App) toggleYouTube() tea.Cmd {
+	a.yt.on = !a.yt.on
+	if a.yt.on {
+		if err := youtube.Check(); err != nil && len(a.yt.results) == 0 {
+			a.yt.list.SetTracks(kindYouTube, "", nil, err.Error())
+		}
+		a.focus = panelTracks
+	}
+	a.relayout()
+	return nil
+}
+
+func (a *App) searchYouTube(query string) tea.Cmd {
+	a.yt.on = true
+	a.yt.searchSeq++
+	a.yt.query = query
+	a.yt.list.SetLoading(kindYouTube, query)
+	a.focus = panelTracks
+	a.relayout()
+	seq := a.yt.searchSeq
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), ytSearchTimeout)
+		defer cancel()
+		videos, err := youtube.Search(ctx, query)
+		return ytSearchMsg{seq: seq, query: query, videos: videos, err: err}
+	}
+}
+
+func (a *App) receiveYTSearch(msg ytSearchMsg) {
+	if msg.seq != a.yt.searchSeq {
+		return
+	}
+	empty := "Nothing found for \"" + msg.query + "\""
+	if msg.err != nil {
+		empty = msg.err.Error()
+	}
+	a.yt.results = msg.videos
+	tracks := make([]models.Track, len(msg.videos))
+	for i, v := range msg.videos {
+		tracks[i] = videoTrack(v)
+	}
+	a.yt.list.SetTracks(kindYouTube, msg.query, tracks, empty)
+	a.markCurrentVideo()
+}
+
+// playVideo plays a video of queue, which the next and previous keys go
+// through. Its stream is resolved first, which takes a few seconds.
+func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
+	if index < 0 || index >= len(queue) {
+		return nil
+	}
+	wasPlayingMusic := a.isPlaying()
+	a.yt.player.Stop()
+	if a.yt.video != nil {
+		a.yt.video.Clear()
+	}
+	a.yt.queue, a.yt.index = queue, index
+	v := queue[index]
+	a.yt.pending = &v
+	a.yt.resolveSeq++
+	refresh := a.refreshYouTube()
+
+	seq := a.yt.resolveSeq
+	resolve := func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
+		defer cancel()
+		stream, err := youtube.Resolve(ctx, v.ID)
+		return ytResolvedMsg{seq: seq, video: v, stream: stream, err: err}
+	}
+	if wasPlayingMusic {
+		return tea.Batch(resolve, refresh, pauseMusic())
+	}
+	return tea.Batch(resolve, refresh)
+}
+
+func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
+	if msg.seq != a.yt.resolveSeq || a.yt.pending == nil {
+		return nil // another video was chosen, or it was stopped
+	}
+	a.yt.pending = nil
+	err := msg.err
+	if err == nil {
+		err = a.yt.player.Play(msg.video, msg.stream, 0)
+	}
+	if err != nil {
+		a.setNotice("YouTube: " + err.Error())
+	}
+	return a.refreshYouTube()
+}
+
+// receiveYTEvent moves on to the next video at the end of one.
+func (a *App) receiveYTEvent(e youtube.Event) tea.Cmd {
+	var cmd tea.Cmd
+	switch e.Kind {
+	case youtube.Ended:
+		if a.yt.index+1 < len(a.yt.queue) {
+			cmd = a.playVideo(a.yt.queue, a.yt.index+1)
+		} else if a.yt.video != nil {
+			a.yt.video.Clear()
+		}
+	case youtube.Failed:
+		a.setNotice("YouTube: " + e.Err.Error())
+		if a.yt.video != nil {
+			a.yt.video.Clear()
+		}
+	}
+	return tea.Batch(cmd, a.refreshYouTube(), a.waitYouTube())
+}
+
+// stopYouTube ends the video, for when Apple Music takes over.
+func (a *App) stopYouTube() tea.Cmd {
+	if !a.ytActive() {
+		return nil
+	}
+	a.yt.pending = nil
+	a.yt.resolveSeq++
+	a.yt.player.Stop()
+	if a.yt.video != nil {
+		a.yt.video.Clear()
+	}
+	return a.refreshYouTube()
+}
+
+// refreshYouTube reads the player's state and shows it.
+func (a *App) refreshYouTube() tea.Cmd {
+	wasActive := a.ytActive()
+	a.yt.status = a.yt.player.Status()
+	a.markCurrentVideo()
+	a.syncNowPlayingPanel()
+	if wasActive != a.ytActive() || a.ytActive() {
+		return a.syncImage() // the artwork of Apple Music goes, or comes back
+	}
+	return nil
+}
+
+func (a *App) markCurrentVideo() {
+	if a.ytActive() {
+		a.yt.list.SetCurrent(a.ytNowPlaying().Track)
+	} else {
+		a.yt.list.SetCurrent(models.Track{})
+	}
+}
+
+func (a *App) ytTogglePause() tea.Cmd {
+	if a.yt.pending != nil {
+		return nil
+	}
+	if err := a.yt.player.TogglePause(); err != nil {
+		a.setNotice("YouTube: " + err.Error())
+	}
+	return a.refreshYouTube()
+}
+
+func (a *App) ytStep(delta int) tea.Cmd {
+	index := a.yt.index + delta
+	if delta < 0 && a.yt.status.Position > 3 {
+		index = a.yt.index // start over, as with tracks
+	}
+	if index < 0 || index >= len(a.yt.queue) {
+		a.setNotice("End of the list")
+		return nil
+	}
+	return a.playVideo(a.yt.queue, index)
+}
+
+func (a *App) ytChangeVolume(delta int) tea.Cmd {
+	a.yt.player.SetVolume(clamp(a.yt.status.Volume+delta, 0, 100))
+	return a.refreshYouTube()
+}
+
+func (a *App) ytSeek(pos float64) tea.Cmd {
+	if err := a.yt.player.Seek(pos); err != nil {
+		a.setNotice("YouTube: " + err.Error())
+	}
+	return a.refreshYouTube()
+}
+
+// playSelectedVideo plays the selected result, and the results after it.
+func (a *App) playSelectedVideo() tea.Cmd {
+	i := a.yt.list.SelectedIndex() - 1
+	if i < 0 || i >= len(a.yt.results) {
+		return nil
+	}
+	return a.playVideo(slices.Clone(a.yt.results), i)
+}
+
+// videoArea returns the size of the video panel and of the picture in it, in
+// cells. The picture keeps 16:9 for the cell size the terminal reports.
+func (a App) videoArea() (panelH, cols, rows int) {
+	l := a.layout
+	if !a.yt.on || a.queueInMain() || l.tooSmall() {
+		return 0, 0, 0
+	}
+	ratio := a.cellRatio
+	inner := l.mainW - 2
+	rows = int(math.Round(float64(inner) * 9 / 16 / ratio))
+	rows = min(rows, int(float64(l.bodyH)*maxVideoShare)-2, l.bodyH-2-minQueueRows)
+	if rows < minVideoRows {
+		return 0, 0, 0
+	}
+	cols = min(inner, int(math.Round(float64(rows)*16/9*ratio)))
+	return rows + 2, cols, rows
+}
+
+// placeVideo tells the video where it is on the screen, and hides it behind
+// popups and when the panel is not there.
+func (a *App) placeVideo() {
+	if a.yt.video == nil {
+		return
+	}
+	_, cols, rows := a.videoArea()
+	a.yt.video.Place(cols, rows, cols > 0 && a.popup == popupNone)
+}
+
+// videoPanel renders the video panel.
+func (a App) videoPanel(height, cols, rows int) []string {
+	np := a.ytNowPlaying()
+	view := panels.VideoView{
+		Title:   np.Track.Name,
+		Channel: np.Track.Artist,
+		Faded:   a.popup != popupNone,
+	}
+	switch {
+	case !a.ytActive():
+		view.Message = "Press / to search YouTube"
+	case np.State == models.StateLoading:
+		view.Message = "Loading…"
+	case a.yt.video == nil:
+		view.Message = "Playing the audio - the picture needs Ghostty or Kitty"
+	default:
+		view.ImageID, view.Cols, view.Rows = a.yt.video.ID(), cols, rows
+	}
+	return fitLines(view.Render(a.layout.mainW, height), a.layout.mainW, height)
+}
+
+func pauseMusic() tea.Cmd {
+	return func() tea.Msg {
+		_ = applescript.Pause()
+		time.Sleep(settleDelay)
+		np, _ := applescript.GetNowPlaying()
+		return nowPlayingMsg(np)
+	}
+}

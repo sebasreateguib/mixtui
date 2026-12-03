@@ -51,6 +51,10 @@ func Play() error {
 	return runSilent(`tell application "Music" to play`)
 }
 
+func Pause() error {
+	return runSilent(`tell application "Music" to pause`)
+}
+
 func Stop() error {
 	return runSilent(`tell application "Music" to stop`)
 }

@@ -422,6 +422,9 @@ func marqueeText(s string, maxWidth int, tick int) string {
 
 func normalizeFormat(raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "youtube" {
+		return "YouTube"
+	}
 	if strings.Contains(v, "dolby atmos") || (strings.Contains(v, "dolby") && strings.Contains(v, "atmos")) {
 		return "Dolby Atmos"
 	}
@@ -434,6 +437,13 @@ func normalizeFormat(raw string) string {
 // renderFormatBadge returns a styled badge for the given audio format string.
 func renderFormatBadge(format string) string {
 	switch format {
+	case "YouTube":
+		return lipgloss.NewStyle().
+			Background(lipgloss.Color("#4A0A0A")).
+			Foreground(lipgloss.Color("#FF8A8A")).
+			Bold(true).
+			Padding(0, 1).
+			Render("▶ YouTube")
 	case "Dolby Atmos":
 		return lipgloss.NewStyle().
 			Background(lipgloss.Color("#2D0A5A")).

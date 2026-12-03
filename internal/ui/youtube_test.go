@@ -1,0 +1,109 @@
+package ui
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sebasreateguib/applemusictui/internal/youtube"
+)
+
+// checkScreen fails when the screen is not exactly width x height cells.
+func checkScreen(t *testing.T, a App) string {
+	t.Helper()
+	view := a.View()
+	lines := strings.Split(view, "\n")
+	if len(lines) != a.height {
+		t.Fatalf("%d lines, want %d", len(lines), a.height)
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w != a.width {
+			t.Fatalf("line %d is %d cells wide, want %d: %q", i, w, a.width, ansi.Strip(l))
+		}
+	}
+	return ansi.Strip(view)
+}
+
+func TestYouTubeSearchAndPlay(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	if !a.yt.on || a.focus != panelTracks {
+		t.Fatal("y did not show YouTube")
+	}
+	screen := checkScreen(t, a)
+	for _, want := range []string{"Video", "YouTube", "Press / to search YouTube"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("YouTube screen lacks %q", want)
+		}
+	}
+	if strings.Contains(screen, "Tracks") {
+		t.Fatal("the tracks are still shown")
+	}
+
+	a = send(t, a, press("/"))
+	if !strings.Contains(checkScreen(t, a), "Search YouTube") {
+		t.Fatal("the search popup does not say it searches YouTube")
+	}
+	a = send(t, a, press("l"), press("o"), press("f"), press("i"), press("enter"))
+	if a.popup != popupNone || a.yt.query != "lofi" {
+		t.Fatalf("search not started: popup %v, query %q", a.popup, a.yt.query)
+	}
+
+	videos := []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video", Channel: "Chan", Duration: 200},
+		{ID: "bbbbbbbbbbb", Title: "Second video", Channel: "Chan", Duration: 100},
+	}
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq - 1, query: "old", videos: videos[:1]})
+	if a.yt.list.Len() != 0 {
+		t.Fatal("an outdated search was shown")
+	}
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "lofi", videos: videos})
+	if screen := checkScreen(t, a); !strings.Contains(screen, "Second video") {
+		t.Fatal("results are not shown")
+	}
+
+	// The stream is resolved in a command, which send does not run.
+	a = send(t, a, press("down"), press("enter"))
+	if !a.ytActive() || a.yt.index != 1 {
+		t.Fatalf("enter did not start the second video: active %v, index %d", a.ytActive(), a.yt.index)
+	}
+	screen = checkScreen(t, a)
+	if !strings.Contains(screen, "Loading") || !strings.Contains(screen, "Second video") {
+		t.Fatal("the player does not show the video loading")
+	}
+
+	a = send(t, a, press("x"))
+	if a.ytActive() {
+		t.Fatal("x did not stop the video")
+	}
+	if a = send(t, a, ytResolvedMsg{seq: a.yt.resolveSeq - 1, video: videos[1]}); a.ytActive() {
+		t.Fatal("a stream resolved after stopping started the video")
+	}
+
+	a = send(t, a, press("y"))
+	if a.yt.on || !strings.Contains(checkScreen(t, a), "Tracks") {
+		t.Fatal("y did not go back to Apple Music")
+	}
+}
+
+func TestVideoKeepsItsAspect(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	for _, ratio := range []float64{2, 2.2} {
+		a.cellRatio = ratio
+		panelH, cols, rows := a.videoArea()
+		if rows < minVideoRows || panelH != rows+2 {
+			t.Fatalf("ratio %v: panel %d, rows %d", ratio, panelH, rows)
+		}
+		if cols > a.layout.mainW-2 {
+			t.Fatalf("ratio %v: %d columns in a %d wide panel", ratio, cols, a.layout.mainW)
+		}
+		aspect := float64(cols) / (float64(rows) * ratio)
+		if math.Abs(aspect-16.0/9) > 0.1 {
+			t.Fatalf("ratio %v: %dx%d cells is %.2f:1", ratio, cols, rows, aspect)
+		}
+		if float64(panelH) > float64(a.layout.bodyH)*maxVideoShare {
+			t.Fatalf("ratio %v: video takes %d of %d rows", ratio, panelH, a.layout.bodyH)
+		}
+	}
+}

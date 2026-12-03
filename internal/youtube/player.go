@@ -1,0 +1,360 @@
+package youtube
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Frames are always this size: the terminal scales them to the cells they are
+// placed on. Other aspect ratios get black bars.
+const (
+	FrameWidth  = 640
+	FrameHeight = 360
+	frameRate   = 24
+	frameBytes  = FrameWidth * FrameHeight * 3
+
+	// A stream URL is refused with 403 for its first seconds: opening it is
+	// tried again this many times, this far apart.
+	maxRetries = 8
+	retryDelay = time.Second
+)
+
+// State is what the player is doing.
+type State int
+
+const (
+	Stopped State = iota
+	Loading       // ffmpeg is opening the stream
+	Playing
+	Paused
+)
+
+// Status is a snapshot of the player.
+type Status struct {
+	Video    Video
+	State    State
+	Position float64 // seconds
+	Volume   int     // 0-100
+}
+
+// Active reports whether a video is loaded, playing or not.
+func (s Status) Active() bool { return s.State != Stopped }
+
+// EventKind tells what happened to the playback.
+type EventKind int
+
+const (
+	Started EventKind = iota // the first frame arrived
+	Ended                    // the video played to the end
+	Failed
+)
+
+// Event is sent by the player when the playback changes by itself.
+type Event struct {
+	Kind EventKind
+	Err  error
+}
+
+// Player plays one video at a time through ffmpeg: the audio goes straight to
+// the default output device, and the frames to onFrame.
+//
+// ffmpeg cannot pause, so pausing stops it and resuming starts it again from
+// the same position. A seek does the same.
+type Player struct {
+	onFrame func(pix []byte, w, h int)
+	events  chan Event
+
+	mu        sync.Mutex
+	video     Video
+	stream    Stream
+	state     State
+	offset    float64   // position when the process started, or the paused one
+	startedAt time.Time // when the process showed its first frame
+	volume    int
+	proc      *process
+	gen       int // grows with every process, so that a late retry is ignored
+	retries   int // of the current start
+}
+
+// NewPlayer creates a stopped player. onFrame is called from another
+// goroutine, with a buffer that is reused for the next frame: it must copy
+// what it keeps.
+func NewPlayer(onFrame func(pix []byte, w, h int)) *Player {
+	return &Player{onFrame: onFrame, events: make(chan Event, 8), volume: 80}
+}
+
+// Events delivers what happens to the playback by itself.
+func (p *Player) Events() <-chan Event { return p.events }
+
+// Status returns the current state and position.
+func (p *Player) Status() Status {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume}
+}
+
+func (p *Player) position() float64 {
+	pos := p.offset
+	if p.state == Playing {
+		pos += time.Since(p.startedAt).Seconds()
+	}
+	if d := p.video.Duration; d > 0 {
+		pos = min(pos, d)
+	}
+	return pos
+}
+
+// Play starts a video from the given position.
+func (p *Player) Play(v Video, s Stream, from float64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.kill()
+	p.video, p.stream, p.offset = v, s, from
+	p.retries = 0
+	return p.start()
+}
+
+// TogglePause pauses or resumes.
+func (p *Player) TogglePause() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch p.state {
+	case Playing, Loading:
+		p.offset = p.position()
+		p.kill()
+		p.state = Paused
+	case Paused:
+		return p.start()
+	}
+	return nil
+}
+
+// Seek moves to pos seconds. A paused video stays paused.
+func (p *Player) Seek(pos float64) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state == Stopped || p.video.Live {
+		return nil
+	}
+	p.offset = max(0, pos)
+	if p.state == Paused {
+		return nil
+	}
+	p.kill()
+	return p.start()
+}
+
+// Stop ends the playback.
+func (p *Player) Stop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.kill()
+	p.state = Stopped
+	p.video, p.stream, p.offset = Video{}, Stream{}, 0
+}
+
+// SetVolume changes the volume without restarting the playback.
+func (p *Player) SetVolume(volume int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.volume = max(0, min(100, volume))
+	if p.proc != nil {
+		p.proc.setVolume(p.volume)
+	}
+}
+
+// start runs ffmpeg from p.offset. It is called with p.mu held.
+func (p *Player) start() error {
+	proc, err := startProcess(p.stream, p.offset, p.volume)
+	if err != nil {
+		p.state = Stopped
+		return err
+	}
+	p.proc = proc
+	p.state = Loading
+	p.gen++
+	go p.read(proc)
+	return nil
+}
+
+// kill stops ffmpeg, whose events are then ignored. Called with p.mu held.
+func (p *Player) kill() {
+	if p.proc != nil {
+		p.proc.kill()
+		p.proc = nil
+	}
+}
+
+// read passes the frames of proc on until it exits.
+func (p *Player) read(proc *process) {
+	first := true
+	pix := make([]byte, frameBytes) // one buffer for every frame
+	for {
+		if _, err := io.ReadFull(proc.stdout, pix); err != nil {
+			break
+		}
+		if first {
+			first = false
+			p.mu.Lock()
+			if p.proc == proc && p.state == Loading {
+				p.state = Playing
+				p.startedAt = time.Now()
+				p.retries = 0
+				p.send(Event{Kind: Started})
+			}
+			p.mu.Unlock()
+		}
+		p.onFrame(pix, FrameWidth, FrameHeight)
+	}
+
+	err := proc.wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.proc != proc { // killed on purpose
+		return
+	}
+	p.proc = nil
+	if err != nil && first && strings.Contains(err.Error(), "403") && p.retries < maxRetries {
+		p.retries++
+		gen := p.gen
+		time.AfterFunc(retryDelay, func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if p.gen == gen && p.proc == nil && p.state == Loading {
+				if err := p.start(); err != nil {
+					p.send(Event{Kind: Failed, Err: err})
+				}
+			}
+		})
+		return // still Loading
+	}
+	p.state = Stopped
+	if err != nil {
+		p.send(Event{Kind: Failed, Err: err})
+		return
+	}
+	p.send(Event{Kind: Ended})
+}
+
+func (p *Player) send(e Event) {
+	select {
+	case p.events <- e:
+	default: // nobody listens
+	}
+}
+
+// process is one run of ffmpeg.
+type process struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	stderr *tailBuffer
+	killed atomic.Bool
+}
+
+func startProcess(s Stream, from float64, volume int) (*process, error) {
+	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume)...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr := &tailBuffer{max: 2048}
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, errors.New("ffmpeg is not installed: brew install ffmpeg")
+		}
+		return nil, err
+	}
+	return &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}, nil
+}
+
+// ffmpegArgs reads the streams at their real speed, so that the frames arrive
+// in time with the audio, which goes to the default output device.
+func ffmpegArgs(s Stream, from float64, volume int) []string {
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	input := func(url string) {
+		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-re")
+		if from > 0 {
+			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 2, 64))
+		}
+		args = append(args, "-i", url)
+	}
+	input(s.Video)
+	audio := "0:a:0"
+	if s.Audio != "" {
+		input(s.Audio)
+		audio = "1:a:0"
+	}
+	scale := fmt.Sprintf("fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
+		frameRate, FrameWidth, FrameHeight)
+	return append(args,
+		"-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
+		"-map", audio, "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",
+	)
+}
+
+// gain turns a 0-100 volume into the factor of ffmpeg's volume filter. The
+// curve makes the steps sound even.
+func gain(volume int) string {
+	v := float64(volume) / 100
+	return strconv.FormatFloat(v*v, 'f', 3, 64)
+}
+
+// setVolume uses ffmpeg's interactive commands, read from stdin.
+func (pr *process) setVolume(volume int) {
+	_, _ = io.WriteString(pr.stdin, "cvolume -1 volume "+gain(volume)+"\n")
+}
+
+func (pr *process) kill() {
+	pr.killed.Store(true)
+	_ = pr.cmd.Process.Kill()
+}
+
+// wait returns an error with ffmpeg's last message when it failed.
+func (pr *process) wait() error {
+	_ = pr.stdin.Close()
+	err := pr.cmd.Wait()
+	if err == nil || pr.killed.Load() {
+		return nil
+	}
+	if msg := lastLine(pr.stderr.String()); msg != "" {
+		return errors.New("ffmpeg: " + msg)
+	}
+	return err
+}
+
+// tailBuffer keeps the last max bytes written to it.
+type tailBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	max int
+}
+
+func (t *tailBuffer) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf.Write(b)
+	if extra := t.buf.Len() - t.max; extra > 0 {
+		t.buf.Next(extra)
+	}
+	return len(b), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.buf.String()
+}

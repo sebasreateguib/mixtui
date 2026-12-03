@@ -22,7 +22,7 @@ type seek struct {
 // shownNowPlaying is what the UI displays: the position under the mouse while
 // the bar is dragged.
 func (a App) shownNowPlaying() models.NowPlaying {
-	np := a.nowPlaying
+	np := a.displayedNowPlaying()
 	if a.seek.dragging {
 		np.Position = a.seek.target
 	}
@@ -39,7 +39,7 @@ func (a App) playerBar() (x, y, width int) {
 // seekTo aims at the position under column x.
 func (a *App) seekTo(x int) {
 	barX, _, width := a.playerBar()
-	total := a.nowPlaying.Track.Duration
+	total := a.displayedNowPlaying().Track.Duration
 	cell := clamp(x-barX, 0, width-1)
 	target := total * float64(cell) / float64(max(1, width-1))
 	a.seek.target = max(0, min(target, total-seekMargin))
@@ -57,7 +57,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	switch msg.Action {
 	case tea.MouseActionPress:
 		a.seek.dragging = false
-		np := a.nowPlaying
+		np := a.displayedNowPlaying()
 		if msg.Button != tea.MouseButtonLeft || a.popup != popupNone || a.layout.tooSmall() ||
 			np.State == models.StateStopped || np.Track.Duration <= 0 {
 			return nil
@@ -76,6 +76,9 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if a.seek.dragging {
 			a.seekTo(msg.X)
 			a.seek.dragging = false
+			if a.ytActive() {
+				return a.ytSeek(a.seek.target)
+			}
 			a.seek.sent = a.seek.target
 			a.seek.pending++
 			// Right away, so that nothing acts on the old position.

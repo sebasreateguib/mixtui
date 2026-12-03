@@ -9,6 +9,8 @@ const (
 	StatePlaying PlayerState = "playing"
 	StatePaused  PlayerState = "paused"
 	StateStopped PlayerState = "stopped"
+	// StateLoading is a YouTube video whose stream is being opened.
+	StateLoading PlayerState = "loading"
 )
 
 // RepeatMode represents the repeat setting.

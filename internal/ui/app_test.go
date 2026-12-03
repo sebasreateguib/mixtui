@@ -129,7 +129,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestVisualizerCyclesWithEitherCase(t *testing.T) {
-	a := NewApp(80, 30, config.Config{}, false)
+	a := NewApp(80, 30, config.Config{}, false, false)
 	defer a.Close()
 
 	for _, step := range []struct {
@@ -199,7 +199,7 @@ func TestPopupFadesTheScreen(t *testing.T) {
 
 func BenchmarkSearchFrame(b *testing.B) {
 	b.Setenv("PATH", "")
-	a := NewApp(0, 0, config.Config{}, false)
+	a := NewApp(0, 0, config.Config{}, false, false)
 	defer a.Close()
 	for _, msg := range []tea.Msg{tea.WindowSizeMsg{Width: 180, Height: 50}, press("/")} {
 		m, _ := a.Update(msg)
@@ -212,7 +212,7 @@ func BenchmarkSearchFrame(b *testing.B) {
 
 func BenchmarkVisualizerFrame(b *testing.B) {
 	b.Setenv("PATH", "")
-	a := NewApp(0, 0, config.Config{}, false)
+	a := NewApp(0, 0, config.Config{}, false, false)
 	defer a.Close()
 	m, _ := a.Update(tea.WindowSizeMsg{Width: 180, Height: 50})
 	a = m.(App)

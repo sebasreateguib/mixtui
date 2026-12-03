@@ -322,7 +322,7 @@ func (a *App) toggleShuffle() tea.Cmd {
 func (a *App) setShuffle(on bool) tea.Cmd {
 	a.playbackShuffleOn = on
 	a.nowPlaying.ShuffleEnabled = on
-	a.nowPlayingPanel.SetNowPlaying(a.nowPlaying)
+	a.syncNowPlayingPanel()
 	a.expected = a.nowPlaying.Track
 	a.rebuildPlaybackOrder()
 	return tea.Batch(doSetShuffle(on), a.refreshQueue())

@@ -47,6 +47,8 @@ func renderPlayer(np models.NowPlaying, width int, withTrack bool) string {
 		title = "▶ Playing"
 	case models.StatePaused:
 		title = "‖ Paused"
+	case models.StateLoading:
+		title = "◌ Loading"
 	}
 
 	l := newPlayerLine(np, width, withTrack)
@@ -99,7 +101,13 @@ func renderProgressBar(elapsed, total float64, width int) string {
 // hint is an action offered in the bottom line.
 type hint struct{ action, key string }
 
-func hintsFor(focus panel) []hint {
+func hintsFor(focus panel, youtube bool) []hint {
+	if youtube {
+		return []hint{
+			{"Play", "enter"}, {"Search YouTube", "/"}, {"Pause", "space"},
+			{"Stop video", "x"}, {"Apple Music", "y"}, {"Keybindings", "?"}, {"Quit", "q"},
+		}
+	}
 	var hints []hint
 	switch focus {
 	case panelTracks:
@@ -109,11 +117,11 @@ func hintsFor(focus panel) []hint {
 	}
 	return append(hints,
 		hint{"Pause", "space"}, hint{"Search", "/"}, hint{"Keybindings", "?"},
-		hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
+		hint{"YouTube", "y"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
 }
 
 // renderBottom draws the last line: the notice, or the main keys, and the brand.
-func renderBottom(width int, focus panel, notice, brandText string) string {
+func renderBottom(width int, focus panel, notice, brandText string, youtube bool) string {
 	var left string
 	switch {
 	case notice != "":
@@ -121,7 +129,7 @@ func renderBottom(width int, focus panel, notice, brandText string) string {
 	default:
 		room := width - ansi.StringWidth(brandText) - 3
 		used := 0
-		for i, h := range hintsFor(focus) {
+		for i, h := range hintsFor(focus, youtube) {
 			text := h.action + ": " + h.key
 			if i > 0 {
 				text = " | " + text

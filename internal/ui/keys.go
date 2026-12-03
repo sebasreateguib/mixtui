@@ -28,6 +28,13 @@ var helpBindings = []panels.Binding{
 	{Key: "s", Text: "Shuffle"},
 	{Key: "r", Text: "Repeat"},
 	{},
+	{Text: "YouTube"},
+	{Key: "y", Text: "Show YouTube / back to Apple Music"},
+	{Key: "/", Text: "Search YouTube (while it is shown)"},
+	{Key: "enter", Text: "Play the video and the ones after it"},
+	{Key: "x", Text: "Stop the video"},
+	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
+	{},
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
 	{Key: "i", Text: "Artwork: pixelated / photo"},
@@ -64,7 +71,19 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "/":
 		a.popup = popupSearch
+		if a.yt.on {
+			a.search.SetLabels("Search YouTube", "Video, song or channel…")
+		} else {
+			a.search.SetLabels("Search library", "Song, artist or album…")
+		}
 		return a.search.Open()
+	case "y":
+		return a.toggleYouTube()
+	case "x":
+		if !a.ytActive() {
+			return nil
+		}
+		return a.stopYouTube()
 
 	case "1", "2", "3", "4", "5":
 		return a.focusPanel(panel(key[0] - '1'))
@@ -73,6 +92,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "left", "h", "shift+tab":
 		return a.focusPanel((a.focus + panelCount - 1) % panelCount)
 	case "esc":
+		if a.yt.on && a.focus == panelTracks {
+			return nil // the results stay: y goes back
+		}
 		if a.focus >= sideLists || a.context.kind == kindSearch {
 			return a.focusPanel(a.activeSide)
 		}
@@ -80,6 +102,13 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "enter":
 		return a.open()
 	case "c":
+		if a.yt.on {
+			if a.yt.list.SelectCurrent() {
+				return a.focusPanel(panelTracks)
+			}
+			a.setNotice("The current video is not in these results")
+			return nil
+		}
 		if a.tracks.SelectCurrent() {
 			return a.focusPanel(panelTracks)
 		}
@@ -87,14 +116,29 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 
 	case " ":
+		if a.ytActive() {
+			return a.ytTogglePause()
+		}
 		return doPlayPause()
 	case "n":
+		if a.ytActive() {
+			return a.ytStep(1)
+		}
 		return a.nextCmd()
 	case "p":
+		if a.ytActive() {
+			return a.ytStep(-1)
+		}
 		return a.prevCmd()
 	case "+", "=":
+		if a.ytActive() {
+			return a.ytChangeVolume(5)
+		}
 		return a.changeVolume(5)
 	case "-":
+		if a.ytActive() {
+			return a.ytChangeVolume(-5)
+		}
 		return a.changeVolume(-5)
 	case "s":
 		return a.toggleShuffle()
@@ -110,6 +154,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	switch a.focus {
 	case panelTracks:
+		if a.yt.on {
+			a.yt.list.HandleKey(key)
+			return nil
+		}
 		a.tracks.HandleKey(key)
 	case panelQueue:
 		a.queue.HandleKey(key)
@@ -134,6 +182,9 @@ func (a *App) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		a.popup = popupNone
 		a.search.Close()
+		if a.yt.on {
+			return a.searchYouTube(query)
+		}
 		a.focus = panelTracks
 		cmd := a.showContext(trackContext{kindSearch, query})
 		a.relayout()
@@ -151,15 +202,22 @@ func (a *App) open() tea.Cmd {
 		if !ok {
 			return nil
 		}
+		if a.yt.on { // the list opens where the tracks are
+			a.yt.on = false
+			a.relayout()
+		}
 		// Do not wait for the preview: the tracks must match the selection.
 		cmd := a.showContext(ctx)
 		return tea.Batch(cmd, a.focusPanel(panelTracks))
 
+	case a.focus == panelTracks && a.yt.on:
+		return a.playSelectedVideo()
+
 	case a.focus == panelTracks:
-		return a.playSelected()
+		return tea.Batch(a.stopYouTube(), a.playSelected())
 
 	case a.focus == panelQueue:
-		return a.playQueued()
+		return tea.Batch(a.stopYouTube(), a.playQueued())
 
 	default:
 		return nil
@@ -196,7 +254,11 @@ func (a *App) playQueued() tea.Cmd {
 }
 
 func (a *App) quit() tea.Cmd {
-	// Before leaving the alternate screen, which owns the image.
+	// Before leaving the alternate screen, which owns the images.
 	artwork.Delete(a.imageID)
+	a.yt.player.Stop()
+	if a.yt.video != nil {
+		a.yt.video.Clear()
+	}
 	return tea.Quit
 }

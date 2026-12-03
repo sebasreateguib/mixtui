@@ -16,6 +16,7 @@ import (
 	"github.com/sebasreateguib/applemusictui/internal/models"
 	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
 	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
+	"github.com/sebasreateguib/applemusictui/internal/youtube"
 )
 
 type tickMsg time.Time
@@ -171,13 +172,17 @@ type App struct {
 
 	config          config.Config
 	imagesSupported bool
-	imageID         uint32 // image in the terminal, 0 if none
-	imagePath       string // artwork uploaded, or being uploaded
+	imageID         uint32  // image in the terminal, 0 if none
+	imagePath       string  // artwork uploaded, or being uploaded
+	cellRatio       float64 // height / width of a cell, for the video
+
+	yt ytState
 }
 
 // NewApp creates the app. imagesSupported tells whether the terminal can show
-// real images (see artwork.Supported).
-func NewApp(width, height int, cfg config.Config, imagesSupported bool) App {
+// real images (see artwork.Supported), and frameFiles whether it reads them
+// from files (see artwork.FilesSupported), which is lighter for video.
+func NewApp(width, height int, cfg config.Config, imagesSupported, frameFiles bool) App {
 	if !panels.IsVisualizerStyle(cfg.VisualizerStyle) {
 		cfg.VisualizerStyle = string(panels.VisualizerCava)
 	}
@@ -200,6 +205,8 @@ func NewApp(width, height int, cfg config.Config, imagesSupported bool) App {
 		visHeardAt:      time.Now(),
 		config:          cfg,
 		imagesSupported: imagesSupported,
+		cellRatio:       cellRatio(),
+		yt:              newYTState(imagesSupported, frameFiles),
 	}
 	app.context = trackContext{kind: kindLibrary}
 	app.tracks.SetLoading(kindLibrary, app.context.title())
@@ -211,7 +218,19 @@ func NewApp(width, height int, cfg config.Config, imagesSupported bool) App {
 // Close releases the resources held by the app (its child processes).
 func (a App) Close() {
 	a.visualizer.Close()
+	a.yt.player.Stop()
+	if a.yt.video != nil {
+		a.yt.video.Close()
+	}
 	applescript.Close()
+}
+
+// cellRatio is the height of a terminal cell divided by its width.
+func cellRatio() float64 {
+	if w, h := artwork.CellSize(); w > 0 && h > 0 {
+		return float64(h) / float64(w)
+	}
+	return 2
 }
 
 func (a App) isPlaying() bool {
@@ -258,7 +277,7 @@ func (a App) visualizerNotice() string {
 func (a *App) syncImage() tea.Cmd {
 	path := ""
 	if a.config.PhotoArtwork && a.imagesSupported {
-		path = a.nowPlaying.ArtworkPath
+		path = a.displayedNowPlaying().ArtworkPath
 	}
 	if path == a.imagePath {
 		return nil
@@ -335,7 +354,7 @@ func (a *App) setNotice(text string) {
 }
 
 func (a App) visualizerVisible() bool {
-	return a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall()
+	return a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall() && !a.yt.on
 }
 
 // queueInMain reports whether Up Next replaces the tracks panel.
@@ -352,6 +371,10 @@ func (a *App) relayout() {
 	}
 	a.tracks.SetSize(a.layout.mainW, a.layout.tracksH)
 	a.tracks.SetFocused(a.focus == panelTracks)
+	videoH, _, _ := a.videoArea()
+	a.yt.list.SetSize(a.layout.mainW, a.layout.bodyH-videoH)
+	a.yt.list.SetFocused(a.focus == panelTracks)
+	a.placeVideo()
 	a.queue.SetSize(a.layout.queueSize())
 	a.queue.SetFocused(a.focus == panelQueue)
 	if a.layout.wide() {
@@ -511,6 +534,7 @@ func (a App) Init() tea.Cmd {
 	return tea.Batch(
 		tickCmd(),
 		a.waitVisualizer(),
+		a.waitYouTube(),
 		fetchNowPlaying(),
 		fetchPlaylists(),
 		fetchUniqueStrings("artists"),
@@ -526,6 +550,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.width, a.height = msg.Width, msg.Height
+		a.cellRatio = cellRatio()
 		a.relayout()
 		a.visualizer.Resize(panels.VisualizerBars(a.layout.mainW))
 
@@ -555,6 +580,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, a.refreshQueue())
 		}
 		cmds = append(cmds, a.advanceCmd(time.Now()))
+		if a.ytActive() {
+			cmds = append(cmds, a.refreshYouTube())
+		}
 
 	case nowPlayingMsg:
 		cmds = append(cmds, a.receiveNowPlaying(models.NowPlaying(msg))...)
@@ -572,7 +600,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case artworkMsg:
 		a.nowPlaying.ArtworkPath = string(msg)
-		a.nowPlayingPanel.SetNowPlaying(a.nowPlaying)
+		a.syncNowPlayingPanel()
 		cmds = append(cmds, a.syncImage())
 
 	case imageMsg:
@@ -611,6 +639,15 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case queueMsg:
 		a.receiveQueue(msg)
 
+	case ytSearchMsg:
+		a.receiveYTSearch(msg)
+
+	case ytResolvedMsg:
+		cmds = append(cmds, a.receiveYTResolved(msg))
+
+	case ytEventMsg:
+		cmds = append(cmds, a.receiveYTEvent(youtube.Event(msg)))
+
 	case tea.KeyMsg:
 		// Not in the return statement: it would copy a before the key changes it.
 		cmds = append(cmds, a.handleKey(msg))
@@ -624,6 +661,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	a.placeVideo() // a popup may have opened or closed
 	return a, tea.Batch(cmds...)
 }
 
@@ -645,6 +683,12 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	} else if a.seek.pending > 0 {
 		fresh.Position = a.seek.sent // reported before the seek
 	}
+	// Music was started from somewhere else: the video makes way for it.
+	if fresh.State == models.StatePlaying && a.nowPlaying.State != models.StatePlaying &&
+		a.nowPlaying.State != "" && a.yt.status.State == youtube.Playing {
+		_ = a.yt.player.TogglePause()
+		a.yt.status = a.yt.player.Status()
+	}
 	now := time.Now()
 	var takeBack tea.Cmd
 	if changed { // before forgetting where the previous track was
@@ -656,7 +700,7 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	if !fresh.PositionAt.IsZero() && a.seek.pending == 0 {
 		a.nowPlayingAt = fresh.PositionAt
 	}
-	a.nowPlayingPanel.SetNowPlaying(fresh)
+	a.syncNowPlayingPanel()
 	a.tracks.SetCurrent(track)
 	if !changed {
 		return nil
@@ -697,8 +741,8 @@ func (a App) View() string {
 		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
 	}))...)
 	brandText := encryptedLabel(brand, a.tick)
-	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText}, func() []string {
-		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText), a.width, bottomHeight)
+	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on}, func() []string {
+		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on), a.width, bottomHeight)
 	}))...)
 
 	switch a.popup {
@@ -741,6 +785,19 @@ func (a App) columns() [][]string {
 		return [][]string{a.fade(left), a.fade(queue())}
 	}
 
+	if a.yt.on {
+		videoH, cols, rows := a.videoArea()
+		main := a.videoPanel(videoH, cols, rows)
+		listH := l.bodyH - videoH
+		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
+			return fitLines(a.yt.list.View(), l.mainW, listH)
+		})...)
+		if !l.wide() {
+			return [][]string{a.fade(left), a.fade(main)}
+		}
+		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+	}
+
 	main := slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
 		return fitLines(a.tracks.View(), l.mainW, l.tracksH)
 	}))
@@ -759,9 +816,14 @@ func (a App) columns() [][]string {
 		return [][]string{a.fade(left), a.fade(main)}
 	}
 
+	return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+}
+
+// rightColumn renders Now Playing, above Up Next on wide terminals.
+func (a App) rightColumn() []string {
+	l := a.layout
 	faded := a.popup != popupNone
-	right := slices.Clone(a.cache.nowPlaying.get(a.nowPlayingPanel.ViewKey(a.tick, faded), func() []string {
+	return slices.Clone(a.cache.nowPlaying.get(a.nowPlayingPanel.ViewKey(a.tick, faded), func() []string {
 		return fitLines(a.nowPlayingPanel.View(a.tick, faded), l.rightW, l.nowPlayingH)
 	}))
-	return [][]string{a.fade(left), a.fade(main), append(right, a.fade(queue())...)}
 }

@@ -13,6 +13,7 @@ import (
 // SearchPrompt is the popup that asks what to search for.
 type SearchPrompt struct {
 	input textinput.Model
+	title string
 }
 
 func NewSearchPrompt() SearchPrompt {
@@ -24,7 +25,13 @@ func NewSearchPrompt() SearchPrompt {
 	ti.PlaceholderStyle = theme.Dim
 	ti.Cursor.Style = theme.Red
 	ti.CharLimit = 100
-	return SearchPrompt{input: ti}
+	return SearchPrompt{input: ti, title: "Search library"}
+}
+
+// SetLabels changes what the prompt searches, for the next time it opens.
+func (s *SearchPrompt) SetLabels(title, placeholder string) {
+	s.title = title
+	s.input.Placeholder = placeholder
 }
 
 // Open empties and focuses the prompt.
@@ -51,7 +58,7 @@ func (s *SearchPrompt) View(screenW int) string {
 
 	keys := theme.Active.Render("enter") + theme.Dim.Render(" search   ") +
 		theme.Active.Render("esc") + theme.Dim.Render(" cancel")
-	frame := Frame{Title: "Search library", Focused: true}
+	frame := Frame{Title: s.title, Focused: true}
 	return fill(frame.Render(width, 7, []string{
 		"",
 		margin + s.input.View(),

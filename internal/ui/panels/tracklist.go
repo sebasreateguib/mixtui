@@ -114,8 +114,12 @@ func (t *TrackList) Revision() int { return t.revision }
 
 func (t *TrackList) View() string {
 	inner := t.width - 2
+	name := "Tracks"
+	if t.kind == "youtube" {
+		name = "YouTube"
+	}
 	frame := Frame{
-		Key: "4", Title: "Tracks", Focused: t.focused,
+		Key: "4", Title: name, Focused: t.focused,
 		Footer: position(t.cur.index, len(t.tracks)),
 		Top:    t.cur.top, Visible: t.cur.rows, Total: len(t.tracks),
 	}
@@ -185,7 +189,7 @@ func (t *TrackList) columns(width int) trackColumns {
 	// The column every row would repeat is left out, and so is the album when
 	// there is no room for it.
 	artist := t.kind != "artist" && width >= 40
-	album := t.kind != "album" && width >= 62
+	album := t.kind != "album" && t.kind != "youtube" && width >= 62
 
 	flex := width - 1 - cols[0] - 1 - cols[1] - gaps - gaps - cols[5] - 1
 	if totalDuration(t.tracks) == "" { // search results have no duration

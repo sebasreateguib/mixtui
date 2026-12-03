@@ -30,6 +30,7 @@ func (s *section) get(key any, render func() []string) []string {
 type viewCache struct {
 	sides                                     [sideLists]section
 	tracks, nowPlaying, queue, player, bottom section
+	ytList                                    section
 }
 
 // The keys below identify what each section shows; size is part of them
@@ -48,6 +49,7 @@ type bottomKey struct {
 	width             int
 	focus             panel
 	notice, brandText string
+	youtube           bool
 }
 
 // fitLines splits s in lines exactly width cells wide. With a positive height

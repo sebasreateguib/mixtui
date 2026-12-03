@@ -47,6 +47,12 @@ A terminal-based Apple Music player for macOS, built with Go. Browse your librar
 - **Light on the CPU** — a single AppleScript process answers every poll, and panels are only rebuilt when something in them changes
 - **Adapts to the terminal** — from 60×16 cells up
 
+**YouTube**
+
+- **Search and play YouTube** — press `y`, then `/` to search; no account or API key
+- **The video inside the terminal** — in Ghostty and Kitty; other terminals play the audio only
+- **Same controls** — pause, next/previous, volume and the progress bar act on the video while one is loaded
+
 <br/>
 
 ## Requirements
@@ -59,6 +65,14 @@ A terminal-based Apple Music player for macOS, built with Go. Browse your librar
 ```bash
 brew install cava
 ```
+
+- **yt-dlp** and **ffmpeg** for YouTube — optional
+
+```bash
+brew install yt-dlp ffmpeg
+```
+
+The YouTube video is drawn with the Kitty graphics protocol, so it shows in **Ghostty** and **Kitty** (not inside tmux or another multiplexer). In other terminals the audio still plays. If YouTube stops working after a change on its side, update yt-dlp with `brew upgrade yt-dlp`.
 
 ### Permissions
 
@@ -142,8 +156,20 @@ Press `?` in the player to see them all.
 | `/` | Search the library |
 | `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
 | `R` | Refresh the library |
+| `y` | Show YouTube / back to Apple Music |
 | `?` | Help |
 | `q` / `Ctrl+C` | Quit |
+
+**YouTube** (after `y`)
+
+| Key | Action |
+|-----|--------|
+| `/` | Search YouTube |
+| `Enter` | Play the video, then the results after it |
+| `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a video is loaded |
+| `x` | Stop the video |
+
+Starting a video pauses Music, and playing a track from the library stops the video.
 
 ### Mouse
 
@@ -175,6 +201,8 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 | `cava not found` in the visualizer | `brew install cava` |
 | `No audio captured` in the visualizer | Allow your terminal under *Screen & System Audio Recording*, then restart it |
 | `Photo artwork needs Ghostty or Kitty` | Photo mode needs one of those terminals, and not inside tmux or another multiplexer |
+| `YouTube needs yt-dlp and ffmpeg` | `brew install yt-dlp ffmpeg` |
+| YouTube shows `Loading…` and then an error | Update yt-dlp: `brew upgrade yt-dlp` |
 | `Music did not answer` | Check that Music is open and that *Automation* is allowed, then press `R` |
 | Up Next says `Shuffled by Music` | Music does not tell apps its own shuffle order. Play a track from the player, or toggle shuffle with `s` |
 | An Autoplay song plays instead of the next one in the list | The player was closed when the track ended. Keep it open, or open it again before the track ends |
@@ -192,10 +220,11 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 │   └── demo.gif
 └── internal/
     ├── applescript/         # macOS AppleScript bridge (playback, library queries)
-    ├── artwork/             # Real album art (Kitty graphics protocol)
+    ├── artwork/             # Real album art and video frames (Kitty graphics protocol)
     ├── cava/                # cava child process (real audio levels)
     ├── config/              # Saved preferences and the list being played
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
+    ├── youtube/             # YouTube search (yt-dlp) and playback (ffmpeg)
     └── ui/                  # TUI layout and rendering
         ├── app.go           # Main Bubble Tea model (Update loop, View)
         ├── keys.go          # Keybindings
