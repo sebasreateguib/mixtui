@@ -7,20 +7,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/sebasreateguib/applemusictui/internal/tempfile"
 )
 
 // keptFrames is how many frame files may wait for the terminal to read them.
 // Older ones are removed, in case the terminal does not delete them.
 const keptFrames = 4
 
-// framePrefix starts the name of every frame file, followed by the pid of the
-// process that wrote it.
+// framePrefix starts the name of every frame file (see tempfile).
 const framePrefix = "applemusictui-tty-graphics-protocol-"
 
 // Video shows a stream of RGB frames as a single image that is replaced at
@@ -66,7 +65,7 @@ type Video struct {
 // NewVideo starts the goroutine that sends frames. files tells whether the
 // terminal reads temporary files (see FilesSupported).
 func NewVideo(files bool) *Video {
-	removeStaleFrames()
+	tempfile.RemoveStale(framePrefix)
 	v := &Video{
 		id:    uint32(os.Getpid()&0xFFF)<<12 | lastID.Add(1)&0xFFF,
 		files: files,
@@ -226,7 +225,7 @@ func (v *Video) transmit(pix []byte, w, h int) error {
 // writeFile saves a frame where the terminal accepts temporary files: in the
 // temporary directory, with "tty-graphics-protocol" in the name.
 func (v *Video) writeFile(pix []byte) (string, error) {
-	name := filepath.Join(os.TempDir(), fmt.Sprintf("%s%d-%d.rgb", framePrefix, os.Getpid(), v.seq.Add(1)))
+	name := tempfile.Name(framePrefix, fmt.Sprintf("%d.rgb", v.seq.Add(1)))
 	if err := os.WriteFile(name, pix, 0o600); err != nil {
 		return "", err
 	}
@@ -238,28 +237,10 @@ func (v *Video) writeFile(pix []byte) (string, error) {
 	return name, nil
 }
 
-// removeStaleFrames deletes the frame files left by runs that did not end
-// normally, such as one that crashed or was killed. Files of running
-// processes are kept: several players can share the directory.
-func removeStaleFrames() {
-	names, _ := filepath.Glob(filepath.Join(os.TempDir(), framePrefix+"*.rgb"))
-	for _, name := range names {
-		rest := strings.TrimPrefix(filepath.Base(name), framePrefix)
-		digits, _, ok := strings.Cut(rest, "-")
-		pid, err := strconv.Atoi(digits)
-		if !ok || err != nil || pid <= 0 || pid == os.Getpid() {
-			continue
-		}
-		if unix.Kill(pid, 0) == unix.ESRCH { // no such process
-			_ = os.Remove(name)
-		}
-	}
-}
-
 // FilesSupported asks the terminal whether it reads images from temporary
 // files. Like Supported, it reads from stdin and must run before Bubble Tea.
 func FilesSupported() bool {
-	f, err := os.CreateTemp("", fmt.Sprintf("%s%d-probe-*.rgb", framePrefix, os.Getpid()))
+	f, err := os.CreateTemp("", filepath.Base(tempfile.Name(framePrefix, "probe-*.rgb")))
 	if err != nil {
 		return false
 	}

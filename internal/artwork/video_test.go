@@ -6,9 +6,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"testing"
 )
@@ -69,36 +66,5 @@ func TestFrameDoesNotAllocate(t *testing.T) {
 	pix[0]++ // the caller reuses its buffer
 	if v.next[0] == pix[0] {
 		t.Error("Frame kept the caller's buffer instead of a copy")
-	}
-}
-
-func TestRemoveStaleFrames(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-
-	dead := exec.Command("true")
-	if err := dead.Run(); err != nil {
-		t.Skip("cannot get a finished process:", err)
-	}
-	files := map[string]bool{ // name: kept
-		fmt.Sprintf("%s%d-1.rgb", framePrefix, dead.Process.Pid):       false,
-		fmt.Sprintf("%s%d-probe-x.rgb", framePrefix, dead.Process.Pid): false,
-		fmt.Sprintf("%s%d-1.rgb", framePrefix, os.Getppid()):           true, // running
-		fmt.Sprintf("%s%d-1.rgb", framePrefix, os.Getpid()):            true, // ours
-		framePrefix + "nopid.rgb":                                      true,
-		fmt.Sprintf("other-%d-1.rgb", dead.Process.Pid):                true,
-	}
-	for name := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	removeStaleFrames()
-	for name, kept := range files {
-		_, err := os.Stat(filepath.Join(dir, name))
-		if exists := err == nil; exists != kept {
-			t.Errorf("%s: exists %v, want %v", name, exists, kept)
-		}
 	}
 }
