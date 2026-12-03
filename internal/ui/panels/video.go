@@ -3,17 +3,24 @@ package panels
 import (
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/sebasreateguib/applemusictui/internal/artwork"
+	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
 )
 
-// VideoView is the panel of the YouTube video: the picture, centered, or a
-// message in its place.
+// ScreenBorder is the room the frame around the picture takes on each side.
+const ScreenBorder = 1
+
+// VideoView is the panel of the YouTube video: the picture, centered in a
+// frame of its own that sets it apart from the panels, or a message.
 type VideoView struct {
 	Title, Channel string
 	Message        string // shown instead of the picture
 
-	// ImageID is the video's image in the terminal, 0 for none, placed on
-	// Cols x Rows cells.
+	// The picture takes Cols x Rows cells, inside its frame. ImageID is its
+	// image in the terminal, 0 while there is none: Message is then shown
+	// in the frame. Without Cols and Rows there is no frame.
 	ImageID    uint32
 	Cols, Rows int
 
@@ -32,7 +39,8 @@ func (v VideoView) Render(width, height int) string {
 	}
 	rows := height - 2
 
-	if v.ImageID == 0 || v.Faded || v.Cols <= 0 {
+	screenW, screenH := v.Cols+2*ScreenBorder, v.Rows+2*ScreenBorder
+	if v.Cols <= 0 || v.Rows <= 0 || screenW > inner || screenH > rows {
 		text := v.Message
 		if v.Faded && text == "" {
 			text = v.Title
@@ -44,14 +52,39 @@ func (v VideoView) Render(width, height int) string {
 		return frame.Render(width, height, lines)
 	}
 
-	cells := strings.Split(artwork.Cells(v.ImageID, v.Cols, v.Rows), "\n")
-	pad := strings.Repeat(" ", max(0, (inner-v.Cols)/2))
-	top := max(0, (rows-len(cells))/2)
-	lines := make([]string, rows)
-	for i, c := range cells {
-		if top+i < rows {
-			lines[top+i] = pad + c
+	var picture []string
+	if v.ImageID != 0 && !v.Faded {
+		picture = strings.Split(artwork.Cells(v.ImageID, v.Cols, v.Rows), "\n")
+	} else {
+		text := v.Message
+		if v.Faded {
+			text = ""
 		}
+		picture = message(text, v.Cols, v.Rows)
+	}
+	border := theme.Dim
+	if v.Faded {
+		border = theme.Backdrop
+	}
+	screen := screenLines(picture, v.Cols, border)
+
+	pad := strings.Repeat(" ", (inner-screenW)/2)
+	top := (rows - screenH) / 2
+	lines := make([]string, rows)
+	for i, l := range screen {
+		lines[top+i] = pad + l
 	}
 	return frame.Render(width, height, lines)
+}
+
+// screenLines draws a rounded frame around a picture cols cells wide.
+func screenLines(picture []string, cols int, border lipgloss.Style) []string {
+	line := strings.Repeat("─", cols)
+	side := border.Render("│")
+	out := make([]string, 0, len(picture)+2)
+	out = append(out, border.Render("╭"+line+"╮"))
+	for _, p := range picture {
+		out = append(out, side+Fit(p, cols)+side)
+	}
+	return append(out, border.Render("╰"+line+"╯"))
 }

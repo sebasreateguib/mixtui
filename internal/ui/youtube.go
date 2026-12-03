@@ -368,21 +368,24 @@ func (a *App) playSelectedVideo() tea.Cmd {
 }
 
 // videoArea returns the size of the video panel and of the picture in it, in
-// cells. The picture keeps 16:9 for the cell size the terminal reports.
+// cells. The picture keeps 16:9 for the cell size the terminal reports, and
+// has a frame of its own inside the panel's, with a column of room on its
+// sides.
 func (a App) videoArea() (panelH, cols, rows int) {
 	l := a.layout
 	if !a.yt.on || a.queueInMain() || l.tooSmall() {
 		return 0, 0, 0
 	}
+	const chrome = 2 + 2*panels.ScreenBorder // the panel's frame and the picture's
 	ratio := a.cellRatio
-	inner := l.mainW - 2
+	inner := l.mainW - chrome - 2 // a space on each side of the picture's frame
 	rows = int(math.Round(float64(inner) * 9 / 16 / ratio))
-	rows = min(rows, int(float64(l.bodyH)*maxVideoShare)-2, l.bodyH-2-minQueueRows)
+	rows = min(rows, int(float64(l.bodyH)*maxVideoShare)-chrome, l.bodyH-chrome-minQueueRows)
 	if rows < minVideoRows {
 		return 0, 0, 0
 	}
 	cols = min(inner, int(math.Round(float64(rows)*16/9*ratio)))
-	return rows + 2, cols, rows
+	return rows + chrome, cols, rows
 }
 
 // placeVideo tells the video where it is on the screen, and hides it behind
@@ -406,10 +409,11 @@ func (a App) videoPanel(height, cols, rows int) []string {
 	switch {
 	case !a.ytActive():
 		view.Message = "Press / to search YouTube"
-	case np.State == models.StateLoading:
-		view.Message = "Loading…"
 	case a.yt.video == nil:
 		view.Message = "Playing the audio - the picture needs Ghostty or Kitty"
+	case np.State == models.StateLoading:
+		view.Message = "Loading…"
+		view.Cols, view.Rows = cols, rows // the frame, empty
 	default:
 		view.ImageID, view.Cols, view.Rows = a.yt.video.ID(), cols, rows
 	}

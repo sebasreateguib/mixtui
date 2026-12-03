@@ -94,10 +94,10 @@ func TestVideoKeepsItsAspect(t *testing.T) {
 	for _, ratio := range []float64{2, 2.2} {
 		a.cellRatio = ratio
 		panelH, cols, rows := a.videoArea()
-		if rows < minVideoRows || panelH != rows+2 {
+		if rows < minVideoRows || panelH != rows+4 {
 			t.Fatalf("ratio %v: panel %d, rows %d", ratio, panelH, rows)
 		}
-		if cols > a.layout.mainW-2 {
+		if cols > a.layout.mainW-6 {
 			t.Fatalf("ratio %v: %d columns in a %d wide panel", ratio, cols, a.layout.mainW)
 		}
 		aspect := float64(cols) / (float64(rows) * ratio)
