@@ -222,6 +222,7 @@ func (a App) Close() {
 	if a.yt.video != nil {
 		a.yt.video.Close()
 	}
+	youtube.RemoveThumbnail(a.yt.thumbPath)
 	applescript.Close()
 }
 
@@ -641,6 +642,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ytSearchMsg:
 		a.receiveYTSearch(msg)
+
+	case ytThumbMsg:
+		cmds = append(cmds, a.receiveYTThumb(msg))
 
 	case ytResolvedMsg:
 		cmds = append(cmds, a.receiveYTResolved(msg))

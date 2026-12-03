@@ -52,6 +52,7 @@ A terminal-based Apple Music player for macOS, built with Go. Browse your librar
 - **Search and play YouTube** — press `y`, then `/` to search; no account or API key
 - **The video inside the terminal** — in Ghostty and Kitty; other terminals play the audio only
 - **Same controls** — pause, next/previous, volume and the progress bar act on the video while one is loaded
+- **Thumbnail as artwork** — Now Playing shows the video's thumbnail, cropped square like an album cover
 
 <br/>
 
@@ -224,7 +225,8 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── cava/                # cava child process (real audio levels)
     ├── config/              # Saved preferences and the list being played
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
-    ├── youtube/             # YouTube search (yt-dlp) and playback (ffmpeg)
+    ├── tempfile/            # Temporary files, and cleanup of those a crash left
+    ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), thumbnails
     └── ui/                  # TUI layout and rendering
         ├── app.go           # Main Bubble Tea model (Update loop, View)
         ├── keys.go          # Keybindings

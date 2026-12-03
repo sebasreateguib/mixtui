@@ -20,6 +20,7 @@ const (
 
 	ytSearchTimeout  = 45 * time.Second
 	ytResolveTimeout = 45 * time.Second
+	ytThumbTimeout   = 20 * time.Second
 
 	// minVideoRows is the smallest video worth showing.
 	minVideoRows = 4
@@ -46,6 +47,11 @@ type ytState struct {
 	pending    *youtube.Video  // being resolved, before the player has it
 	resolveSeq int
 
+	// Thumbnail of the video thumbFor, shown as its artwork. Only the
+	// latest one is kept on disk.
+	thumbFor  string
+	thumbPath string
+
 	status youtube.Status // refreshed every tick
 	player *youtube.Player
 	video  *artwork.Video // nil without real images
@@ -67,7 +73,14 @@ type ytResolvedMsg struct {
 
 type ytEventMsg youtube.Event
 
+type ytThumbMsg struct {
+	id   string
+	path string
+	err  error
+}
+
 func newYTState(images, frameFiles bool) ytState {
+	youtube.RemoveStaleThumbnails()
 	yt := ytState{list: panels.NewTrackList()}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {
@@ -104,13 +117,17 @@ func (a App) ytNowPlaying() models.NowPlaying {
 	case st.State == youtube.Paused:
 		state = models.StatePaused
 	}
-	return models.NowPlaying{
+	np := models.NowPlaying{
 		Track:      videoTrack(v),
 		State:      state,
 		Position:   st.Position,
 		Volume:     st.Volume,
 		RepeatMode: models.RepeatOff,
 	}
+	if v.ID != "" && v.ID == a.yt.thumbFor {
+		np.ArtworkPath = a.yt.thumbPath
+	}
+	return np
 }
 
 func videoTrack(v youtube.Video) models.Track {
@@ -191,6 +208,7 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	a.yt.pending = &v
 	a.yt.resolveSeq++
 	refresh := a.refreshYouTube()
+	thumb := a.fetchThumbnail(v.ID)
 
 	seq := a.yt.resolveSeq
 	resolve := func() tea.Msg {
@@ -200,9 +218,42 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 		return ytResolvedMsg{seq: seq, video: v, stream: stream, err: err}
 	}
 	if wasPlayingMusic {
-		return tea.Batch(resolve, refresh, pauseMusic())
+		return tea.Batch(resolve, thumb, refresh, pauseMusic())
 	}
-	return tea.Batch(resolve, refresh)
+	return tea.Batch(resolve, thumb, refresh)
+}
+
+// fetchThumbnail downloads the thumbnail of a video, unless it is already
+// there. It arrives as a ytThumbMsg.
+func (a *App) fetchThumbnail(id string) tea.Cmd {
+	if id == a.yt.thumbFor {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), ytThumbTimeout)
+		defer cancel()
+		path, err := youtube.SaveThumbnail(ctx, id)
+		return ytThumbMsg{id: id, path: path, err: err}
+	}
+}
+
+// receiveYTThumb shows a thumbnail if its video is still the one playing.
+// Without one, Now Playing says there is no artwork.
+func (a *App) receiveYTThumb(msg ytThumbMsg) tea.Cmd {
+	if msg.err != nil {
+		return nil
+	}
+	current := a.yt.status.Video.ID
+	if a.yt.pending != nil {
+		current = a.yt.pending.ID
+	}
+	if msg.id != current || msg.id == a.yt.thumbFor {
+		youtube.RemoveThumbnail(msg.path) // another video was chosen meanwhile
+		return nil
+	}
+	youtube.RemoveThumbnail(a.yt.thumbPath)
+	a.yt.thumbFor, a.yt.thumbPath = msg.id, msg.path
+	return a.refreshYouTube()
 }
 
 func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {

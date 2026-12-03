@@ -2,6 +2,8 @@ package ui
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,5 +107,55 @@ func TestVideoKeepsItsAspect(t *testing.T) {
 		if float64(panelH) > float64(a.layout.bodyH)*maxVideoShare {
 			t.Fatalf("ratio %v: video takes %d of %d rows", ratio, panelH, a.layout.bodyH)
 		}
+	}
+}
+
+func TestVideoThumbnailIsTheArtwork(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	exists := func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
+	}
+
+	a := send(t, filledApp(t), press("y"))
+	videos := []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video"},
+		{ID: "bbbbbbbbbbb", Title: "Second video"},
+	}
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: videos}, press("enter"))
+
+	late := file("late.jpg")
+	if a = send(t, a, ytThumbMsg{id: "bbbbbbbbbbb", path: late}); exists(late) || a.displayedNowPlaying().ArtworkPath != "" {
+		t.Fatal("the thumbnail of another video was kept")
+	}
+	first := file("first.jpg")
+	if a = send(t, a, ytThumbMsg{id: "aaaaaaaaaaa", path: first}); a.displayedNowPlaying().ArtworkPath != first {
+		t.Fatal("the thumbnail is not the artwork while the video loads")
+	}
+
+	a = send(t, a, press("n"))
+	if a.displayedNowPlaying().ArtworkPath != "" {
+		t.Fatal("the next video shows the thumbnail of the previous one")
+	}
+	second := file("second.jpg")
+	a = send(t, a, ytThumbMsg{id: "bbbbbbbbbbb", path: second})
+	if a.displayedNowPlaying().ArtworkPath != second || exists(first) {
+		t.Fatal("the thumbnail was not replaced, or the old file was kept")
+	}
+
+	a = send(t, a, press("x"))
+	if a.displayedNowPlaying().ArtworkPath == second {
+		t.Fatal("Apple Music shows the thumbnail after the video stopped")
+	}
+	a.Close()
+	if exists(second) {
+		t.Fatal("Close left the thumbnail")
 	}
 }
