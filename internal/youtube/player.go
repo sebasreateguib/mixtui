@@ -114,11 +114,22 @@ func (p *Player) position() float64 {
 
 // Play starts a video from the given position.
 func (p *Player) Play(v Video, s Stream, from float64) error {
+	return p.play(v, s, from, 0)
+}
+
+// PlayKnown is Play for a stream that played before, kept in a Cache. A 403
+// is not tried again: the URL stopped working, rather than not working yet,
+// and resolving it again is faster than waiting.
+func (p *Player) PlayKnown(v Video, s Stream, from float64) error {
+	return p.play(v, s, from, maxRetries)
+}
+
+func (p *Player) play(v Video, s Stream, from float64, retries int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.kill()
 	p.video, p.stream, p.offset = v, s, from
-	p.retries = 0
+	p.retries = retries
 	return p.start()
 }
 

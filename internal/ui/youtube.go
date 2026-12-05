@@ -55,6 +55,8 @@ type ytState struct {
 	upNext     panels.QueuePanel // queue, shown in Up Next while a video is loaded
 	pending    *youtube.Video    // being resolved, before the player has it
 	resolveSeq int
+	resolved   *youtube.Cache // streams of the latest videos, while they work
+	fromCache  string         // video started from resolved, until its first frame
 
 	// Thumbnail of the video thumbFor, shown as its artwork. Only the
 	// latest one is kept on disk.
@@ -78,6 +80,7 @@ type ytResolvedMsg struct {
 	video  youtube.Video
 	stream youtube.Stream
 	stats  models.VideoStats
+	cached bool // from ytState.resolved, without asking YouTube
 	err    error
 }
 
@@ -92,11 +95,12 @@ type ytThumbMsg struct {
 func newYTState(images, frameFiles bool, history config.History) ytState {
 	youtube.RemoveStaleThumbnails()
 	yt := ytState{
-		list:    panels.NewTrackList(),
-		sides:   newYTSides(history),
-		history: history,
-		upNext:  panels.NewQueuePanel(),
-		cached:  map[string][]youtube.Video{},
+		list:     panels.NewTrackList(),
+		sides:    newYTSides(history),
+		history:  history,
+		upNext:   panels.NewQueuePanel(),
+		cached:   map[string][]youtube.Video{},
+		resolved: youtube.NewCache(),
 	}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {
@@ -239,21 +243,31 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	a.showVideoQueue()
 	v := queue[index]
 	a.yt.pending = &v
+	a.yt.fromCache = ""
 	a.yt.resolveSeq++
 	refresh := a.refreshYouTube()
 	thumb := a.fetchThumbnail(v.ID)
+	resolve := a.resolveVideo(v, a.yt.resolveSeq)
+	if wasPlayingMusic {
+		return tea.Batch(resolve, thumb, refresh, pauseMusic())
+	}
+	return tea.Batch(resolve, thumb, refresh)
+}
 
-	seq := a.yt.resolveSeq
-	resolve := func() tea.Msg {
+// resolveVideo gets the stream of a video: from the cache when it still works
+// for the whole video, from YouTube otherwise, which takes a few seconds.
+func (a *App) resolveVideo(v youtube.Video, seq int) tea.Cmd {
+	if r, ok := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); ok {
+		return func() tea.Msg {
+			return ytResolvedMsg{seq: seq, video: v, stream: r.Stream, stats: r.Stats, cached: true}
+		}
+	}
+	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
 		defer cancel()
 		stream, stats, err := youtube.Resolve(ctx, v.ID)
 		return ytResolvedMsg{seq: seq, video: v, stream: stream, stats: stats, err: err}
 	}
-	if wasPlayingMusic {
-		return tea.Batch(resolve, thumb, refresh, pauseMusic())
-	}
-	return tea.Batch(resolve, thumb, refresh)
 }
 
 // fetchThumbnail downloads the thumbnail of a video, unless it is already
@@ -302,7 +316,15 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 		if v.Stats.Views == 0 {
 			v.Stats.Views = views // from the search
 		}
-		if err = a.yt.player.Play(v, msg.stream, 0); err == nil {
+		play := a.yt.player.Play
+		if msg.cached {
+			play = a.yt.player.PlayKnown
+			a.yt.fromCache = v.ID
+		} else if !v.Live {
+			r := youtube.Resolved{Stream: msg.stream, Stats: v.Stats, Expires: msg.stream.Expiry()}
+			a.yt.resolved.Put(v.ID, r, time.Now())
+		}
+		if err = play(v, msg.stream, 0); err == nil {
 			return tea.Batch(a.rememberVideo(v), a.refreshYouTube())
 		}
 	}
@@ -310,9 +332,20 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 	return a.refreshYouTube()
 }
 
-// receiveYTEvent moves on to the next video at the end of one.
+// receiveYTEvent moves on to the next video at the end of one. A video
+// started from the cache that fails before its first frame is resolved again,
+// once: its URLs may not work from this network anymore.
 func (a *App) receiveYTEvent(e youtube.Event) tea.Cmd {
 	var cmd tea.Cmd
+	switch e.Kind {
+	case youtube.Started:
+		a.yt.fromCache = ""
+	case youtube.Failed:
+		if id := a.yt.fromCache; id != "" && a.yt.index < len(a.yt.queue) && a.yt.queue[a.yt.index].ID == id {
+			a.yt.resolved.Drop(id)
+			return tea.Batch(a.playVideo(a.yt.queue, a.yt.index), a.waitYouTube())
+		}
+	}
 	switch e.Kind {
 	case youtube.Ended:
 		if a.yt.index+1 < len(a.yt.queue) {
@@ -335,6 +368,7 @@ func (a *App) stopYouTube() tea.Cmd {
 		return nil
 	}
 	a.yt.pending = nil
+	a.yt.fromCache = ""
 	a.yt.resolveSeq++
 	a.yt.player.Stop()
 	if a.yt.video != nil {

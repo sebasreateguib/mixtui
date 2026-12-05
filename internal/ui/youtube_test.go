@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -377,5 +379,34 @@ func TestFilterTheSearches(t *testing.T) {
 	a = send(t, typeText(send(t, a, press("f")), "new song"), press("enter"))
 	if a.yt.query != "new song" || a.yt.history.Searches[0] != "new song" || a.yt.sides[ytSearches].Filtered() {
 		t.Fatalf("query %q, searches %q", a.yt.query, a.yt.history.Searches)
+	}
+}
+
+// A video played again starts from the cache, and one from the cache that
+// fails before its first frame is resolved again.
+func TestVideoStreamsAreKept(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	v := youtube.Video{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}
+	if msg := a.resolveVideo(v, 1); msg == nil {
+		t.Fatal("no command")
+	}
+	stream := youtube.Stream{Video: "https://r1.googlevideo.com/videoplayback?expire=" + fmt.Sprint(time.Now().Add(6*time.Hour).Unix())}
+	stats := models.VideoStats{Views: 42}
+	a.yt.resolved.Put(v.ID, youtube.Resolved{Stream: stream, Stats: stats, Expires: stream.Expiry()}, time.Now())
+
+	msg, ok := a.resolveVideo(v, 7)().(ytResolvedMsg)
+	if !ok || !msg.cached || msg.seq != 7 || msg.stream != stream || msg.stats != stats {
+		t.Fatalf("the kept stream was not used: %+v", msg)
+	}
+
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: []youtube.Video{v}}, press("enter"))
+	a.yt.pending, a.yt.fromCache = nil, v.ID // as if it started from the cache
+	a = send(t, a, ytEventMsg(youtube.Event{Kind: youtube.Failed, Err: errors.New("403 Forbidden")}))
+	if _, kept := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); kept || a.yt.pending == nil || a.notice != "" {
+		t.Fatalf("not resolved again: kept %v, pending %v, notice %q", kept, a.yt.pending != nil, a.notice)
+	}
+	a = send(t, a, ytEventMsg(youtube.Event{Kind: youtube.Failed, Err: errors.New("403 Forbidden")}))
+	if !strings.Contains(a.notice, "403") {
+		t.Fatal("a fresh stream that fails was tried again instead of showing the error")
 	}
 }
