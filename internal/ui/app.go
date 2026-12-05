@@ -366,7 +366,12 @@ func (a App) queueInMain() bool {
 
 // relayout recomputes the size and state of every panel.
 func (a *App) relayout() {
-	a.layout = newLayout(a.width, a.height, int(a.activeSide), a.leftLists()[0].Len())
+	firstRows := a.leftLists()[0].Len()
+	if a.yt.on {
+		// The searches scroll past a few rows: the channels need the room.
+		firstRows = min(firstRows, maxVisibleSearches)
+	}
+	a.layout = newLayout(a.width, a.height, int(a.activeSide), firstRows)
 	for i := range a.yt.sides {
 		a.yt.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.yt.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i))

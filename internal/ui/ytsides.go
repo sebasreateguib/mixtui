@@ -22,6 +22,10 @@ const (
 
 	maxYTSearches = 50
 	maxYTHistory  = 100
+
+	// maxVisibleSearches is the most rows the searches take; the list
+	// scrolls through the others.
+	maxVisibleSearches = 5
 )
 
 func newYTSides(cfg config.Config) [sideLists]panels.SideList {
@@ -63,7 +67,7 @@ func historyItems(videos []config.Video) []panels.SideItem {
 	return items
 }
 
-// rememberSearch puts a query first in the searches, once.
+// rememberSearch puts a query first in the searches, once, and selects it.
 func (a *App) rememberSearch(query string) tea.Cmd {
 	searches := []string{query}
 	for _, q := range a.config.YouTubeSearches {
@@ -73,10 +77,11 @@ func (a *App) rememberSearch(query string) tea.Cmd {
 	}
 	a.config.YouTubeSearches = searches
 	a.yt.sides[ytSearches].SetItems(searchItems(searches))
+	a.yt.sides[ytSearches].Select(query)
 	return a.saveConfig()
 }
 
-// rememberVideo puts a video first in the history, once.
+// rememberVideo puts a video first in the history, once, and selects it.
 func (a *App) rememberVideo(v youtube.Video) tea.Cmd {
 	history := []config.Video{{ID: v.ID, Title: v.Title, Channel: v.Channel, Duration: v.Duration, Verified: v.Verified}}
 	for _, h := range a.config.YouTubeHistory {
@@ -86,6 +91,7 @@ func (a *App) rememberVideo(v youtube.Video) tea.Cmd {
 	}
 	a.config.YouTubeHistory = history
 	a.yt.sides[ytHistory].SetItems(historyItems(history))
+	a.yt.sides[ytHistory].Select(v.ID)
 	return a.saveConfig()
 }
 

@@ -53,6 +53,17 @@ func (s *SideList) SetItems(items []SideItem) {
 	s.revision++
 }
 
+// Select selects the row with that value, if there is one.
+func (s *SideList) Select(value string) {
+	for i, it := range s.items {
+		if it.Value == value {
+			s.cur.set(i)
+			s.revision++
+			return
+		}
+	}
+}
+
 // SetCount changes the number next to the row with that value.
 func (s *SideList) SetCount(value string, count int) {
 	for i := range s.items {

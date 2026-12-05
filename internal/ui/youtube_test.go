@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -301,5 +302,26 @@ func TestYouTubeSideLists(t *testing.T) {
 	a = send(t, a, press("y"))
 	if !strings.Contains(checkScreen(t, a), "Playlists") {
 		t.Fatal("the lists of Apple Music did not come back")
+	}
+}
+
+// The searches stop growing after a few rows, and scroll through the others.
+func TestSearchesScroll(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	for i := range 12 {
+		a.rememberSearch(fmt.Sprintf("search %d", i))
+	}
+	for _, focus := range []string{"4", "1"} {
+		a = send(t, a, press(focus))
+		if h := a.layout.sideH[ytSearches]; h != maxVisibleSearches+2 {
+			t.Fatalf("focus %s: searches are %d rows high, want %d", focus, h, maxVisibleSearches+2)
+		}
+	}
+	for range 8 {
+		a = send(t, a, press("down"))
+	}
+	screen := checkScreen(t, a)
+	if !strings.Contains(screen, "search 3") || strings.Contains(screen, "search 11") || !strings.Contains(screen, "9 of 12") {
+		t.Fatalf("the searches did not scroll to the selection:\n%s", strings.Join(strings.Split(screen, "\n")[:9], "\n"))
 	}
 }
