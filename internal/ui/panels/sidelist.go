@@ -2,6 +2,7 @@ package panels
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -16,9 +17,15 @@ type SideItem struct {
 }
 
 // SideList is one of the stacked lists on the left: playlists, artists, albums.
+//
+// It can be filtered: only the rows whose label has the filter are listed,
+// below a line with the filter.
 type SideList struct {
 	key, title    string
-	items         []SideItem
+	all           []SideItem // every row
+	items         []SideItem // the rows that match the filter
+	filter        string
+	typing        bool // the filter is being typed
 	cur           cursor
 	width, height int
 	focused       bool
@@ -40,17 +47,56 @@ func (s *SideList) SetEmpty(text string) {
 
 // SetItems replaces the rows, keeping the selected one if it still exists.
 func (s *SideList) SetItems(items []SideItem) {
-	selected := s.Selected()
-	s.items = items
+	s.all = items
 	s.loading = false
-	s.cur.setTotal(len(items))
-	for i, it := range items {
+	s.apply()
+}
+
+// SetFilter lists only the rows whose label has text, ignoring case. Typing
+// shows a cursor after the filter.
+func (s *SideList) SetFilter(text string, typing bool) {
+	s.filter, s.typing = text, typing
+	s.apply()
+}
+
+// Filter returns the filter, and whether it is being typed.
+func (s *SideList) Filter() (text string, typing bool) { return s.filter, s.typing }
+
+// Filtered reports whether the line of the filter is shown.
+func (s *SideList) Filtered() bool { return s.typing || s.filter != "" }
+
+// apply lists the rows that match the filter, keeping the selected one if it
+// is still there.
+func (s *SideList) apply() {
+	selected := s.Selected()
+	s.items = s.all
+	if s.filter != "" {
+		s.items = nil
+		want := strings.ToLower(s.filter)
+		for _, it := range s.all {
+			if strings.Contains(strings.ToLower(it.Label), want) {
+				s.items = append(s.items, it)
+			}
+		}
+	}
+	s.cur.setTotal(len(s.items))
+	s.setRows()
+	for i, it := range s.items {
 		if selected != nil && it.Value == selected.Value {
 			s.cur.set(i)
 			break
 		}
 	}
 	s.revision++
+}
+
+// setRows leaves the first row to the filter while it is shown.
+func (s *SideList) setRows() {
+	rows := s.height - 2
+	if s.Filtered() {
+		rows--
+	}
+	s.cur.setRows(rows)
 }
 
 // Select selects the row with that value, if there is one.
@@ -66,15 +112,21 @@ func (s *SideList) Select(value string) {
 
 // SetCount changes the number next to the row with that value.
 func (s *SideList) SetCount(value string, count int) {
-	for i := range s.items {
-		if s.items[i].Value == value {
-			s.items[i].Count = count
-			s.revision++
+	for _, items := range [][]SideItem{s.all, s.items} {
+		for i := range items {
+			if items[i].Value == value {
+				items[i].Count = count
+				s.revision++
+			}
 		}
 	}
 }
 
+// Len is the number of rows listed, those that match the filter.
 func (s *SideList) Len() int { return len(s.items) }
+
+// Total is the number of rows, whatever the filter.
+func (s *SideList) Total() int { return len(s.all) }
 
 // Selected returns the selected row, or nil if the list is empty.
 func (s *SideList) Selected() *SideItem {
@@ -87,7 +139,7 @@ func (s *SideList) Selected() *SideItem {
 
 func (s *SideList) SetSize(width, height int) {
 	s.width, s.height = width, height
-	s.cur.setRows(height - 2)
+	s.setRows()
 	s.revision++
 }
 
@@ -117,20 +169,43 @@ func (s *SideList) View() string {
 		Footer: position(s.cur.index, len(s.items)),
 		Top:    s.cur.top, Visible: s.cur.rows, Total: len(s.items),
 	}
+	var lines []string
+	rows := s.height - 2
+	if s.Filtered() {
+		lines = append(lines, s.filterLine(inner))
+		rows--
+	}
 	if len(s.items) == 0 {
 		text := s.empty
-		if s.loading {
+		switch {
+		case s.loading:
 			text = "Loading…"
+		case len(s.all) > 0:
+			text = "No match"
 		}
-		return frame.Render(s.width, s.height, message(text, inner, s.height-2))
+		return frame.Render(s.width, s.height, append(lines, message(text, inner, rows)...))
 	}
 
 	from, to := s.cur.window()
-	lines := make([]string, 0, to-from)
 	for i := from; i < to; i++ {
 		lines = append(lines, s.row(i, inner))
 	}
 	return frame.Render(s.width, s.height, lines)
+}
+
+// filterLine shows the filter, with a cursor while it is typed.
+func (s *SideList) filterLine(width int) string {
+	text := s.filter
+	cursor := ""
+	if s.typing {
+		cursor = "▏"
+	}
+	// The end of a long filter, where it is being typed.
+	room := max(0, width-3-ansi.StringWidth(cursor))
+	if ansi.StringWidth(text) > room {
+		text = "…" + ansi.TruncateLeft(text, ansi.StringWidth(text)-room+1, "")
+	}
+	return Fit(theme.Active.Render(" / ")+theme.Text.Render(text)+theme.Active.Render(cursor), width)
 }
 
 func (s *SideList) row(i, width int) string {

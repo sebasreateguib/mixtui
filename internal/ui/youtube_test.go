@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sebasreateguib/applemusictui/internal/models"
@@ -255,7 +256,7 @@ func TestYouTubeSideLists(t *testing.T) {
 	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "lofi", videos: videos})
 	a = search(a, "jazz")
 	a = search(a, "lofi") // again: first, once, and without asking YouTube
-	if got := a.config.YouTubeSearches; !slices.Equal(got, []string{"lofi", "jazz"}) {
+	if got := a.yt.history.Searches; !slices.Equal(got, []string{"lofi", "jazz"}) {
 		t.Fatalf("searches = %q", got)
 	}
 	if a.yt.list.Len() != 3 {
@@ -283,7 +284,7 @@ func TestYouTubeSideLists(t *testing.T) {
 	a.rememberVideo(videos[0])
 	a.rememberVideo(videos[2])
 	a.rememberVideo(videos[0])
-	if h := a.config.YouTubeHistory; len(h) != 2 || h[0].ID != "aaaaaaaaaaa" || !h[0].Verified {
+	if h := a.yt.history.Videos; len(h) != 2 || h[0].ID != "aaaaaaaaaaa" || !h[0].Verified {
 		t.Fatalf("history = %+v", h)
 	}
 	a = send(t, a, press("3"), press("down"), press("enter"))
@@ -292,7 +293,7 @@ func TestYouTubeSideLists(t *testing.T) {
 	}
 
 	// The searches and the history come back in the next run.
-	b := NewApp(140, 45, a.config, false, false)
+	b := NewApp(140, 45, a.config, a.yt.history, false, false)
 	b.yt.on = true
 	if b.yt.sides[ytSearches].Len() != 2 || b.yt.sides[ytHistory].Len() != 2 {
 		t.Fatal("the searches or the history were not restored")
@@ -323,5 +324,58 @@ func TestSearchesScroll(t *testing.T) {
 	screen := checkScreen(t, a)
 	if !strings.Contains(screen, "search 3") || strings.Contains(screen, "search 11") || !strings.Contains(screen, "9 of 12") {
 		t.Fatalf("the searches did not scroll to the selection:\n%s", strings.Join(strings.Split(screen, "\n")[:9], "\n"))
+	}
+}
+
+// f in the searches types a filter; the keys go to it, not to the shortcuts.
+func TestFilterTheSearches(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	for _, q := range []string{"bad bunny", "lofi beats", "story of my life", "lofi jazz"} {
+		a.rememberSearch(q)
+	}
+	a = send(t, a, press("1"))
+	height := a.layout.sideH[ytSearches]
+	typeText := func(a App, text string) App {
+		for _, r := range text {
+			if r == ' ' {
+				a = send(t, a, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
+			} else {
+				a = send(t, a, press(string(r)))
+			}
+		}
+		return a
+	}
+
+	a = typeText(send(t, a, press("f")), "LOFI")
+	screen := checkScreen(t, a)
+	if a.yt.sides[ytSearches].Len() != 2 || !strings.Contains(screen, "/ LOFI▏") || strings.Contains(screen, "bad bunny") {
+		t.Fatalf("the filter did not narrow the searches:\n%s", screen)
+	}
+	if a.layout.sideH[ytSearches] != height+1 {
+		t.Fatalf("searches are %d rows high while filtering, want %d", a.layout.sideH[ytSearches], height+1)
+	}
+	a = typeText(a, "q")
+	if a.popup != popupNone || !strings.Contains(checkScreen(t, a), "No match") {
+		t.Fatal("q left the filter")
+	}
+	a = send(t, a, tea.KeyMsg{Type: tea.KeyBackspace}, press("down"), press("enter"))
+	if a.yt.query != "lofi beats" || a.filteringSearches() {
+		t.Fatalf("enter searched %q, still typing: %v", a.yt.query, a.filteringSearches())
+	}
+
+	// The filter stays until esc clears it in the searches.
+	a = send(t, a, press("1"))
+	if a.yt.sides[ytSearches].Len() != 2 {
+		t.Fatal("the filter did not stay")
+	}
+	a = send(t, a, press("esc"))
+	if a.yt.sides[ytSearches].Len() != 4 || a.layout.sideH[ytSearches] != height {
+		t.Fatal("esc did not clear the filter")
+	}
+
+	// With nothing that matches, enter searches the filter on YouTube.
+	a = send(t, typeText(send(t, a, press("f")), "new song"), press("enter"))
+	if a.yt.query != "new song" || a.yt.history.Searches[0] != "new song" || a.yt.sides[ytSearches].Filtered() {
+		t.Fatalf("query %q, searches %q", a.yt.query, a.yt.history.Searches)
 	}
 }

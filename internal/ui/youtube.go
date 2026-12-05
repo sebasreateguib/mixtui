@@ -40,6 +40,9 @@ type ytState struct {
 	list  panels.TrackList // search results
 	sides [sideLists]panels.SideList
 
+	// history is kept between runs: the searches and the videos played.
+	history config.History
+
 	results   []youtube.Video
 	shown     []youtube.Video // results of the channel selected, in list
 	empty     string          // shown in list when there are no results
@@ -86,13 +89,14 @@ type ytThumbMsg struct {
 	err  error
 }
 
-func newYTState(images, frameFiles bool, cfg config.Config) ytState {
+func newYTState(images, frameFiles bool, history config.History) ytState {
 	youtube.RemoveStaleThumbnails()
 	yt := ytState{
-		list:   panels.NewTrackList(),
-		sides:  newYTSides(cfg),
-		upNext: panels.NewQueuePanel(),
-		cached: map[string][]youtube.Video{},
+		list:    panels.NewTrackList(),
+		sides:   newYTSides(history),
+		history: history,
+		upNext:  panels.NewQueuePanel(),
+		cached:  map[string][]youtube.Video{},
 	}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {

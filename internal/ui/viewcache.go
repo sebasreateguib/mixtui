@@ -47,10 +47,10 @@ type playerKey struct {
 }
 
 type bottomKey struct {
-	width             int
-	focus             panel
-	notice, brandText string
-	youtube           bool
+	width              int
+	focus              panel
+	notice, brandText  string
+	youtube, filtering bool
 }
 
 // fitLines splits s in lines exactly width cells wide. With a positive height

@@ -33,6 +33,7 @@ var helpBindings = []panels.Binding{
 	{Key: "/", Text: "Search YouTube (while it is shown)"},
 	{Key: "enter", Text: "Play the video and the ones after it"},
 	{Key: "1 2 3", Text: "Searches, channels of the results, history"},
+	{Key: "f", Text: "Filter the searches (in Searches)"},
 	{Key: "x", Text: "Stop the video"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
 	{},
@@ -70,6 +71,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if a.filteringSearches() {
+		return a.handleSearchFilterKey(msg)
+	}
 
 	switch key {
 	case "q", "Q":
@@ -89,6 +93,11 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.search.Open()
 	case "y":
 		return a.toggleYouTube()
+	case "f":
+		if a.yt.on && a.focus == ytSearches {
+			return a.filterSearches()
+		}
+		return nil
 	case "x":
 		if !a.ytActive() {
 			return nil
@@ -102,6 +111,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "left", "h", "shift+tab":
 		return a.focusPanel((a.focus + panelCount - 1) % panelCount)
 	case "esc":
+		if text, _ := a.yt.sides[ytSearches].Filter(); a.yt.on && a.focus == ytSearches && text != "" {
+			a.clearSearchFilter()
+			return nil
+		}
 		if a.yt.on && a.focus == panelTracks {
 			return nil // the results stay: y goes back
 		}

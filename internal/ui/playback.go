@@ -294,8 +294,7 @@ func (a *App) rememberPlayback(track models.Track) tea.Cmd {
 		return nil
 	}
 	a.config.Playing = playing
-	cfg := a.config
-	return func() tea.Msg { return configSavedMsg{config.Save(cfg)} }
+	return a.saveConfig()
 }
 
 // resumePlayback takes over again the list the app was playing before it was

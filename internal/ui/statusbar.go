@@ -134,12 +134,19 @@ func renderHeatBar(heat models.Heatmap, head, width int) string {
 // hint is an action offered in the bottom line.
 type hint struct{ action, key string }
 
-func hintsFor(focus panel, youtube bool) []hint {
+func hintsFor(focus panel, youtube, filtering bool) []hint {
+	if filtering {
+		return []hint{{"Search again", "enter"}, {"Move", "↑/↓"}, {"Clear filter", "esc"}}
+	}
 	if youtube {
-		return []hint{
-			{"Play", "enter"}, {"Search YouTube", "/"}, {"Pause", "space"},
-			{"Stop video", "x"}, {"Apple Music", "y"}, {"Keybindings", "?"}, {"Quit", "q"},
+		var hints []hint
+		if focus == ytSearches {
+			hints = append(hints, hint{"Search again", "enter"}, hint{"Filter", "f"})
+		} else {
+			hints = append(hints, hint{"Play", "enter"})
 		}
+		return append(hints, hint{"Search YouTube", "/"}, hint{"Pause", "space"},
+			hint{"Stop video", "x"}, hint{"Apple Music", "y"}, hint{"Keybindings", "?"}, hint{"Quit", "q"})
 	}
 	var hints []hint
 	switch focus {
@@ -154,7 +161,7 @@ func hintsFor(focus panel, youtube bool) []hint {
 }
 
 // renderBottom draws the last line: the notice, or the main keys, and the brand.
-func renderBottom(width int, focus panel, notice, brandText string, youtube bool) string {
+func renderBottom(width int, focus panel, notice, brandText string, youtube, filtering bool) string {
 	var left string
 	switch {
 	case notice != "":
@@ -162,7 +169,7 @@ func renderBottom(width int, focus panel, notice, brandText string, youtube bool
 	default:
 		room := width - ansi.StringWidth(brandText) - 3
 		used := 0
-		for i, h := range hintsFor(focus, youtube) {
+		for i, h := range hintsFor(focus, youtube, filtering) {
 			text := h.action + ": " + h.key
 			if i > 0 {
 				text = " | " + text

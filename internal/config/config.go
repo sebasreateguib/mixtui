@@ -20,21 +20,6 @@ type Config struct {
 	// Music does not go on with that list by itself, so after a restart the
 	// player takes over again if the track is still playing.
 	Playing *Playing `json:"playing,omitempty"`
-
-	// YouTubeSearches are the latest searches on YouTube, newest first.
-	YouTubeSearches []string `json:"youtube_searches,omitempty"`
-
-	// YouTubeHistory are the latest videos played, newest first.
-	YouTubeHistory []Video `json:"youtube_history,omitempty"`
-}
-
-// Video is a YouTube video of the history.
-type Video struct {
-	ID       string  `json:"id"`
-	Title    string  `json:"title"`
-	Channel  string  `json:"channel"`
-	Duration float64 `json:"duration,omitempty"`
-	Verified bool    `json:"verified,omitempty"`
 }
 
 // Playing is a track of a list: Kind is "playlist", "artist", "album" or
@@ -52,12 +37,22 @@ const (
 	oldDirName = "sr-player" // the player's former name
 )
 
-func path(name string) (string, error) {
+// configFile and historyFile are the files in the app's directory.
+const (
+	configFile  = "config.json"
+	historyFile = "history.json"
+)
+
+func path(dirName string) (string, error) {
+	return filePath(dirName, configFile)
+}
+
+func filePath(dirName, file string) (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, name, "config.json"), nil
+	return filepath.Join(dir, dirName, file), nil
 }
 
 func read(name string) ([]byte, error) {
@@ -84,18 +79,11 @@ func Load() Config {
 	return c
 }
 
-// Save writes the preferences.
-func Save(c Config) error {
-	p, err := path(dirName)
-	if err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p, append(data, '\n'), 0o644)
+// Save writes the preferences now. See SaveLater.
+func Save(c Config) error { return SaveLater(c)() }
+
+// SaveLater takes the preferences as they are now and returns the function
+// that writes them, to call off the UI. See Pending.
+func SaveLater(c Config) Pending {
+	return configWriter.later(configFile, c)
 }

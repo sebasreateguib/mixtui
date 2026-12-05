@@ -14,7 +14,7 @@ import (
 
 // While YouTube is shown, the lists on the left are its own: the latest
 // searches, the channels of the results, which filter them, and the videos
-// played. The searches and the videos are kept in the config between runs.
+// played. The searches and the videos are kept between runs, in the history.
 const (
 	ytSearches = panelPlaylists
 	ytChannels = panelArtists
@@ -28,7 +28,7 @@ const (
 	maxVisibleSearches = 5
 )
 
-func newYTSides(cfg config.Config) [sideLists]panels.SideList {
+func newYTSides(h config.History) [sideLists]panels.SideList {
 	sides := [sideLists]panels.SideList{
 		panels.NewSideList("1", "Searches"),
 		panels.NewSideList("2", "Channels"),
@@ -37,9 +37,9 @@ func newYTSides(cfg config.Config) [sideLists]panels.SideList {
 	sides[ytSearches].SetEmpty("Press / to search")
 	sides[ytChannels].SetEmpty("No results")
 	sides[ytHistory].SetEmpty("Nothing played yet")
-	sides[ytSearches].SetItems(searchItems(cfg.YouTubeSearches))
+	sides[ytSearches].SetItems(searchItems(h.Searches))
 	sides[ytChannels].SetItems(nil)
-	sides[ytHistory].SetItems(historyItems(cfg.YouTubeHistory))
+	sides[ytHistory].SetItems(historyItems(h.Videos))
 	return sides
 }
 
@@ -70,34 +70,42 @@ func historyItems(videos []config.Video) []panels.SideItem {
 // rememberSearch puts a query first in the searches, once, and selects it.
 func (a *App) rememberSearch(query string) tea.Cmd {
 	searches := []string{query}
-	for _, q := range a.config.YouTubeSearches {
+	for _, q := range a.yt.history.Searches {
 		if !strings.EqualFold(q, query) && len(searches) < maxYTSearches {
 			searches = append(searches, q)
 		}
 	}
-	a.config.YouTubeSearches = searches
+	a.yt.history.Searches = searches
 	a.yt.sides[ytSearches].SetItems(searchItems(searches))
 	a.yt.sides[ytSearches].Select(query)
-	return a.saveConfig()
+	return a.saveHistory()
 }
 
 // rememberVideo puts a video first in the history, once, and selects it.
 func (a *App) rememberVideo(v youtube.Video) tea.Cmd {
 	history := []config.Video{{ID: v.ID, Title: v.Title, Channel: v.Channel, Duration: v.Duration, Verified: v.Verified}}
-	for _, h := range a.config.YouTubeHistory {
+	for _, h := range a.yt.history.Videos {
 		if h.ID != v.ID && len(history) < maxYTHistory {
 			history = append(history, h)
 		}
 	}
-	a.config.YouTubeHistory = history
+	a.yt.history.Videos = history
 	a.yt.sides[ytHistory].SetItems(historyItems(history))
 	a.yt.sides[ytHistory].Select(v.ID)
-	return a.saveConfig()
+	return a.saveHistory()
 }
 
+// saveConfig writes the preferences, and saveHistory the history, off the UI.
+// What they write is taken now, so that saves finishing out of order do not
+// bring back an older state (see config.Pending).
 func (a *App) saveConfig() tea.Cmd {
-	cfg := a.config
-	return func() tea.Msg { return configSavedMsg{config.Save(cfg)} }
+	save := config.SaveLater(a.config)
+	return func() tea.Msg { return configSavedMsg{save()} }
+}
+
+func (a *App) saveHistory() tea.Cmd {
+	save := config.SaveHistoryLater(a.yt.history)
+	return func() tea.Msg { return configSavedMsg{save()} }
 }
 
 // setChannels lists the channels of the results, in the order they first
@@ -161,11 +169,65 @@ func (a *App) ytOpen() tea.Cmd {
 	case ytChannels:
 		return a.focusPanel(panelTracks)
 	default:
-		history := make([]youtube.Video, len(a.config.YouTubeHistory))
-		for i, h := range a.config.YouTubeHistory {
+		history := make([]youtube.Video, len(a.yt.history.Videos))
+		for i, h := range a.yt.history.Videos {
 			history[i] = youtube.Video{ID: h.ID, Title: h.Title, Channel: h.Channel, Duration: h.Duration, Verified: h.Verified}
 		}
 		i := slices.IndexFunc(history, func(v youtube.Video) bool { return v.ID == it.Value })
 		return a.playVideo(history, i)
 	}
+}
+
+// filteringSearches reports whether a filter of the searches is being typed.
+func (a *App) filteringSearches() bool {
+	_, typing := a.yt.sides[ytSearches].Filter()
+	return a.yt.on && typing
+}
+
+// filterSearches starts typing a filter of the searches, from the one there is.
+func (a *App) filterSearches() tea.Cmd {
+	text, _ := a.yt.sides[ytSearches].Filter()
+	a.yt.sides[ytSearches].SetFilter(text, true)
+	a.relayout()
+	return nil
+}
+
+// clearSearchFilter lists all the searches again.
+func (a *App) clearSearchFilter() {
+	a.yt.sides[ytSearches].SetFilter("", false)
+	a.relayout()
+}
+
+// handleSearchFilterKey types the filter of the searches. The arrows move
+// through the searches that match, enter searches the selected one again, or
+// the filter itself on YouTube when none matches, and esc clears it.
+func (a *App) handleSearchFilterKey(msg tea.KeyMsg) tea.Cmd {
+	list := &a.yt.sides[ytSearches]
+	text, _ := list.Filter()
+	switch msg.Type {
+	case tea.KeyEsc:
+		a.clearSearchFilter()
+		return nil
+	case tea.KeyEnter:
+		if list.Len() == 0 {
+			if query := strings.TrimSpace(text); query != "" {
+				a.clearSearchFilter()
+				return a.searchYouTube(query)
+			}
+		}
+		list.SetFilter(text, false)
+		a.relayout()
+		return a.ytOpen()
+	case tea.KeyBackspace:
+		if r := []rune(text); len(r) > 0 {
+			list.SetFilter(string(r[:len(r)-1]), true)
+		}
+	case tea.KeySpace:
+		list.SetFilter(text+" ", true)
+	case tea.KeyRunes:
+		list.SetFilter(text+string(msg.Runes), true)
+	case tea.KeyUp, tea.KeyDown:
+		list.HandleKey(msg.String())
+	}
+	return nil
 }

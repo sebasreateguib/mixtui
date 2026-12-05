@@ -183,7 +183,7 @@ type App struct {
 // NewApp creates the app. imagesSupported tells whether the terminal can show
 // real images (see artwork.Supported), and frameFiles whether it reads them
 // from files (see artwork.FilesSupported), which is lighter for video.
-func NewApp(width, height int, cfg config.Config, imagesSupported, frameFiles bool) App {
+func NewApp(width, height int, cfg config.Config, history config.History, imagesSupported, frameFiles bool) App {
 	if !panels.IsVisualizerStyle(cfg.VisualizerStyle) {
 		cfg.VisualizerStyle = string(panels.VisualizerCava)
 	}
@@ -207,7 +207,7 @@ func NewApp(width, height int, cfg config.Config, imagesSupported, frameFiles bo
 		config:          cfg,
 		imagesSupported: imagesSupported,
 		cellRatio:       cellRatio(),
-		yt:              newYTState(imagesSupported, frameFiles, cfg),
+		yt:              newYTState(imagesSupported, frameFiles, history),
 	}
 	app.context = trackContext{kind: kindLibrary}
 	app.tracks.SetLoading(kindLibrary, app.context.title())
@@ -334,20 +334,13 @@ func (a *App) toggleArtwork() tea.Cmd {
 		}
 	}
 
-	cfg := a.config
-	cmds = append(cmds, func() tea.Msg {
-		return configSavedMsg{config.Save(cfg)}
-	})
-	return tea.Batch(cmds...)
+	return tea.Batch(append(cmds, a.saveConfig())...)
 }
 
 func (a *App) cycleVisualizer() tea.Cmd {
 	a.config.VisualizerStyle = string(panels.NextVisualizerStyle(a.config.VisualizerStyle))
 	a.setNotice("Visualizer: " + a.config.VisualizerStyle)
-	cfg := a.config
-	return func() tea.Msg {
-		return configSavedMsg{config.Save(cfg)}
-	}
+	return a.saveConfig()
 }
 
 func (a *App) setNotice(text string) {
@@ -369,7 +362,12 @@ func (a *App) relayout() {
 	firstRows := a.leftLists()[0].Len()
 	if a.yt.on {
 		// The searches scroll past a few rows: the channels need the room.
-		firstRows = min(firstRows, maxVisibleSearches)
+		// The filter does not change the size, and has a line of its own.
+		searches := &a.yt.sides[ytSearches]
+		firstRows = min(searches.Total(), maxVisibleSearches)
+		if searches.Filtered() {
+			firstRows++
+		}
 	}
 	a.layout = newLayout(a.width, a.height, int(a.activeSide), firstRows)
 	for i := range a.yt.sides {
@@ -761,8 +759,8 @@ func (a App) View() string {
 		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
 	}))...)
 	brandText := encryptedLabel(brand, a.tick)
-	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on}, func() []string {
-		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on), a.width, bottomHeight)
+	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, a.filteringSearches()}, func() []string {
+		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, a.filteringSearches()), a.width, bottomHeight)
 	}))...)
 
 	switch a.popup {
