@@ -145,8 +145,8 @@ func TestLivePlayback(t *testing.T) {
 
 	time.Sleep(2 * time.Second)
 	n := len(frames)
-	if n < 30 || n > 60 {
-		t.Errorf("%d frames in ~2 s, want about %d", n, 2*frameRate)
+	if n < 40 || n > 2*maxFrameRate+10 {
+		t.Errorf("%d frames in ~2 s, want 48 to %d", n, 2*maxFrameRate)
 	}
 	if pos := p.Status().Position; pos < 21.5 || pos > 23 {
 		t.Errorf("position %.1f after 2 s from 20", pos)

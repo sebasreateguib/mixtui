@@ -16,10 +16,10 @@ import (
 // Frames are always this size: the terminal scales them to the cells they are
 // placed on. Other aspect ratios get black bars.
 const (
-	FrameWidth  = 640
-	FrameHeight = 360
-	frameRate   = 24
-	frameBytes  = FrameWidth * FrameHeight * 3
+	FrameWidth   = 640
+	FrameHeight  = 360
+	maxFrameRate = 30 // videos with more frames per second are played at this rate
+	frameBytes   = FrameWidth * FrameHeight * 3
 
 	// A stream URL is refused with 403 for its first seconds: opening it is
 	// tried again this many times, this far apart.
@@ -314,8 +314,10 @@ func ffmpegArgs(s Stream, from float64, volume int) []string {
 	} else {
 		input(s.Video)
 	}
-	scale := fmt.Sprintf("fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
-		frameRate, FrameWidth, FrameHeight)
+	// The frames keep the rate of the video, so that they come evenly: they
+	// are shown as they come, and 24 out of 30 would leave a gap every five.
+	scale := fmt.Sprintf("fps='min(source_fps,%d)',scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
+		maxFrameRate, FrameWidth, FrameHeight)
 	return append(args,
 		"-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
 		"-map", "1:a:0", "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",
