@@ -60,6 +60,26 @@ func TestParseResolve(t *testing.T) {
 	}
 }
 
+func TestHeatmap(t *testing.T) {
+	// Four segments of 25 s, the most replayed one at half of the top value.
+	segments := []segment{{0, 25, 0.5}, {25, 50, 0.25}, {50, 75, 0}, {75, 100, 0.125}}
+	h := heatmap(segments, 100)
+	for i, want := range map[int]uint8{0: 255, 24: 255, 25: 128, 50: 0, 99: 64} {
+		if h[i] != want {
+			t.Errorf("part %d = %d, want %d", i, h[i], want)
+		}
+	}
+	if heatmap(nil, 100).Known() || heatmap(segments, 0).Known() || heatmap([]segment{{0, 100, 0}}, 100).Known() {
+		t.Error("a heatmap was made of nothing")
+	}
+
+	_, stats, err := parseResolve([]byte(`{"url": "https://v.example/both", "duration": 100,
+		"heatmap": [{"start_time": 0, "end_time": 50, "value": 1}, {"start_time": 50, "end_time": 100, "value": 0.2}]}`))
+	if err != nil || stats.Heatmap[0] != 255 || stats.Heatmap[99] != 51 {
+		t.Errorf("heatmap of Resolve = %v, %v", stats.Heatmap, err)
+	}
+}
+
 func TestResolveRejectsBadIDs(t *testing.T) {
 	for _, id := range []string{"", "--exec=x", "short", "iAzFA9-1tuw&list=1"} {
 		if _, _, err := Resolve(context.Background(), id); err == nil {

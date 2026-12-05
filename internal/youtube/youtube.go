@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -133,10 +134,43 @@ type resolveEntry struct {
 	RequestedFormats []struct {
 		URL string `json:"url"`
 	} `json:"requested_formats"`
-	Views       int64  `json:"view_count"`
-	Likes       int64  `json:"like_count"`
-	Subscribers int64  `json:"channel_follower_count"`
-	UploadDate  string `json:"upload_date"` // YYYYMMDD
+	Views       int64     `json:"view_count"`
+	Likes       int64     `json:"like_count"`
+	Subscribers int64     `json:"channel_follower_count"`
+	UploadDate  string    `json:"upload_date"` // YYYYMMDD
+	Duration    float64   `json:"duration"`
+	Heatmap     []segment `json:"heatmap"`
+}
+
+// segment is a part of the heatmap, with a value from 0 to 1.
+type segment struct {
+	Start float64 `json:"start_time"`
+	End   float64 `json:"end_time"`
+	Value float64 `json:"value"`
+}
+
+// heatmap spreads the segments over the equal parts of models.Heatmap, each
+// taking the value of the segment at its middle, scaled so that the most
+// replayed part is 255.
+func heatmap(segments []segment, duration float64) models.Heatmap {
+	var h models.Heatmap
+	top := 0.0
+	for _, s := range segments {
+		top = max(top, s.Value)
+	}
+	if duration <= 0 || top <= 0 {
+		return h
+	}
+	for i := range h {
+		t := (float64(i) + 0.5) / models.HeatmapParts * duration
+		for _, s := range segments {
+			if s.Start <= t && t < s.End {
+				h[i] = uint8(math.Round(min(1, max(0, s.Value/top)) * 255))
+				break
+			}
+		}
+	}
+	return h
 }
 
 func parseResolve(out []byte) (Stream, models.VideoStats, error) {
@@ -144,7 +178,10 @@ func parseResolve(out []byte) (Stream, models.VideoStats, error) {
 	if err := json.Unmarshal(out, &e); err != nil {
 		return Stream{}, models.VideoStats{}, fmt.Errorf("unexpected answer from yt-dlp: %w", err)
 	}
-	stats := models.VideoStats{Views: e.Views, Likes: e.Likes, Subscribers: e.Subscribers}
+	stats := models.VideoStats{
+		Views: e.Views, Likes: e.Likes, Subscribers: e.Subscribers,
+		Heatmap: heatmap(e.Heatmap, e.Duration),
+	}
 	if t, err := time.Parse("20060102", e.UploadDate); err == nil {
 		stats.Uploaded = t
 	}

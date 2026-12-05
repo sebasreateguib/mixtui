@@ -62,7 +62,18 @@ type NowPlaying struct {
 type VideoStats struct {
 	Views, Likes, Subscribers int64
 	Uploaded                  time.Time
+	Heatmap                   Heatmap
 }
+
+// HeatmapParts is the number of equal parts of a video in its Heatmap.
+const HeatmapParts = 100
+
+// Heatmap is YouTube's "most replayed" graph: how much each part of a video
+// is watched again, from 0 to 255 for the most replayed one. It is all zero
+// when unknown, as for videos with few views.
+type Heatmap [HeatmapParts]uint8
+
+func (h Heatmap) Known() bool { return h != Heatmap{} }
 
 // QueueTrack is a track entry in the current queue.
 type QueueTrack struct {

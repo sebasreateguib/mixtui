@@ -52,7 +52,7 @@ func renderPlayer(np models.NowPlaying, width int, withTrack bool) string {
 	}
 
 	l := newPlayerLine(np, width, withTrack)
-	line := l.before + renderProgressBar(np.Position, np.Track.Duration, l.barW) + l.after
+	line := l.before + renderProgressBar(np.Position, np.Track.Duration, l.barW, np.Video.Heatmap) + l.after
 
 	frame := panels.Frame{Title: title, Info: playerInfo(np), Focused: np.State == models.StatePlaying}
 	return frame.Render(width, playerHeight, []string{line})
@@ -85,7 +85,9 @@ func playerInfo(np models.NowPlaying) string {
 		mode("↺", string(repeat), repeat != models.RepeatOff) + volume
 }
 
-func renderProgressBar(elapsed, total float64, width int) string {
+// renderProgressBar draws the progress bar, as the heatmap of a video when it
+// has one.
+func renderProgressBar(elapsed, total float64, width int, heat models.Heatmap) string {
 	if width <= 0 {
 		return ""
 	}
@@ -95,7 +97,38 @@ func renderProgressBar(elapsed, total float64, width int) string {
 	ratio := max(0, min(1, elapsed/total))
 	// The head is always visible: it is what the mouse moves, see App.seekTo.
 	head := int(math.Round(ratio * float64(width-1)))
+	if heat.Known() {
+		return renderHeatBar(heat, head, width)
+	}
 	return theme.Red.Render(strings.Repeat("━", head)+"●") + theme.Faint.Render(strings.Repeat("━", width-1-head))
+}
+
+// heatBlocks draw the heatmap, from the parts least replayed to the most.
+var heatBlocks = []rune("▁▂▃▄▅▆▇█")
+
+// renderHeatBar draws the heatmap as bars, red up to the head.
+func renderHeatBar(heat models.Heatmap, head, width int) string {
+	var played, rest strings.Builder
+	for c := range width {
+		if c == head {
+			continue
+		}
+		// The most replayed of the parts under the cell, so that a narrow
+		// peak is not lost on a short bar.
+		from := c * models.HeatmapParts / width
+		to := max(from+1, (c+1)*models.HeatmapParts/width)
+		var v uint8
+		for _, x := range heat[from:to] {
+			v = max(v, x)
+		}
+		block := heatBlocks[int(v)*(len(heatBlocks)-1)/255]
+		if c < head {
+			played.WriteRune(block)
+		} else {
+			rest.WriteRune(block)
+		}
+	}
+	return theme.Red.Render(played.String()+"●") + theme.Dim.Render(rest.String())
 }
 
 // hint is an action offered in the bottom line.

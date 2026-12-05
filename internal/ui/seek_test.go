@@ -159,3 +159,28 @@ func TestOldSeekKeysAreGone(t *testing.T) {
 		}
 	}
 }
+
+// A video with a heatmap gets bars of its height in place of the line, red up
+// to the head, and the bar keeps its width for the mouse.
+func TestProgressBarDrawsTheHeatmap(t *testing.T) {
+	var heat models.Heatmap
+	for i := range heat {
+		heat[i] = uint8(i * 255 / (models.HeatmapParts - 1))
+	}
+	for _, width := range []int{1, 7, 40, 100, 230} {
+		bar := ansi.Strip(renderProgressBar(50, 100, width, heat))
+		if got := ansi.StringWidth(bar); got != width {
+			t.Fatalf("width %d: bar is %d wide", width, got)
+		}
+		if strings.Count(bar, "●") != 1 || (width > 2 && strings.Contains(bar, "━")) {
+			t.Fatalf("width %d: %q", width, bar)
+		}
+	}
+	bar := []rune(ansi.Strip(renderProgressBar(0, 100, 40, heat)))
+	if bar[1] != '▁' || bar[39] != '█' {
+		t.Fatalf("bars do not follow the heatmap: %q", string(bar))
+	}
+	if plain := ansi.Strip(renderProgressBar(50, 100, 40, models.Heatmap{})); strings.ContainsAny(plain, "▁█") {
+		t.Fatalf("a bar without heatmap has bars: %q", plain)
+	}
+}
