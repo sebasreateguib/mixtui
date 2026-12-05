@@ -19,6 +19,12 @@ import (
 // Older ones are removed, in case the terminal does not delete them.
 const keptFrames = 4
 
+// Synchronized output (mode 2026): the terminal draws nothing between the two.
+const (
+	syncBegin = "\x1b[?2026h"
+	syncEnd   = "\x1b[?2026l"
+)
+
 // framePrefix starts the name of every frame file (see tempfile).
 const framePrefix = "applemusictui-tty-graphics-protocol-"
 
@@ -155,12 +161,18 @@ func (v *Video) loop() {
 			continue
 		}
 
+		// Transmitting an image again replaces it and takes its placement
+		// with it, so the frame is placed again in the same write. Between
+		// the two the picture is gone: a terminal that draws the screen
+		// then shows a blank frame, which flickers. Synchronized output
+		// makes it wait for the end of the write. Terminals without it
+		// ignore the mode.
+		v.out = append(v.out[:0], syncBegin...)
 		if err := v.transmit(v.work, w, h); err != nil {
 			continue
 		}
-		// Transmitting an image again replaces it, which may take its
-		// placement with it: place it in the same write.
 		v.out = fmt.Appendf(v.out, "\x1b_Ga=p,U=1,i=%d,p=1,c=%d,r=%d,q=2\x1b\\", v.id, cols, rows)
+		v.out = append(v.out, syncEnd...)
 
 		v.outMu.Lock()
 		v.mu.Lock()
@@ -177,10 +189,9 @@ func (v *Video) loop() {
 	}
 }
 
-// transmit puts in v.out the escape sequence that replaces the image with the
-// frame. Its buffers are reused from one frame to the next.
+// transmit appends to v.out the escape sequence that replaces the image with
+// the frame. Its buffers are reused from one frame to the next.
 func (v *Video) transmit(pix []byte, w, h int) error {
-	v.out = v.out[:0]
 	if v.files {
 		name, err := v.writeFile(pix)
 		if err != nil {

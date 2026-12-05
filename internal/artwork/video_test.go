@@ -26,6 +26,7 @@ func TestTransmitInline(t *testing.T) {
 	for round := range 2 {
 		pix := testFrame(640 * 360 * 3)
 		pix[0] = byte(round)
+		v.out = v.out[:0]
 		if err := v.transmit(pix, 640, 360); err != nil {
 			t.Fatal(err)
 		}
