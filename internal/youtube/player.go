@@ -294,6 +294,11 @@ func startProcess(s Stream, from float64, volume int) (*process, error) {
 
 // ffmpegArgs reads the streams at their real speed, so that the frames arrive
 // in time with the audio, which goes to the default output device.
+//
+// A combined stream is opened twice, once for the picture and once for the
+// sound. Its file stores about half a second of one, then of the other, and
+// an input is read in that order: from a single input, the frames would come
+// in bursts, most of them dropped (see artwork.Video.Frame).
 func ffmpegArgs(s Stream, from float64, volume int) []string {
 	args := []string{"-hide_banner", "-loglevel", "error"}
 	input := func(url string) {
@@ -304,16 +309,16 @@ func ffmpegArgs(s Stream, from float64, volume int) []string {
 		args = append(args, "-i", url)
 	}
 	input(s.Video)
-	audio := "0:a:0"
 	if s.Audio != "" {
 		input(s.Audio)
-		audio = "1:a:0"
+	} else {
+		input(s.Video)
 	}
 	scale := fmt.Sprintf("fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
 		frameRate, FrameWidth, FrameHeight)
 	return append(args,
 		"-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
-		"-map", audio, "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",
+		"-map", "1:a:0", "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",
 	)
 }
 

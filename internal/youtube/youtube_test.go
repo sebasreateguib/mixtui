@@ -97,8 +97,8 @@ func TestFFmpegArgs(t *testing.T) {
 	}
 
 	args = strings.Join(ffmpegArgs(Stream{Video: "AV"}, 0, 100), " ")
-	if strings.Contains(args, "-ss") || !strings.Contains(args, "-map 0:a:0") {
-		t.Errorf("combined stream from the start:\n%s", args)
+	if strings.Contains(args, "-ss") || strings.Count(args, "-i AV") != 2 || !strings.Contains(args, "-map 0:v:0") || !strings.Contains(args, "-map 1:a:0") {
+		t.Errorf("combined stream from the start, opened once per kind:\n%s", args)
 	}
 }
 
