@@ -169,7 +169,7 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		a.tracks.HandleKey(key)
 	case panelQueue:
-		a.queue.HandleKey(key)
+		a.upNext().HandleKey(key)
 	default:
 		if a.sides[a.focus].HandleKey(key) {
 			return a.preview()
@@ -224,6 +224,9 @@ func (a *App) open() tea.Cmd {
 
 	case a.focus == panelTracks:
 		return tea.Batch(a.stopYouTube(), a.playSelected())
+
+	case a.focus == panelQueue && a.ytActive():
+		return a.playQueuedVideo()
 
 	case a.focus == panelQueue:
 		return tea.Batch(a.stopYouTube(), a.playQueued())

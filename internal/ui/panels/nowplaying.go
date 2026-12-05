@@ -5,6 +5,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -125,6 +126,7 @@ func (n *NowPlayingPanel) title(tick int) string {
 // NowPlayingKey identifies what NowPlayingPanel.View renders.
 type NowPlayingKey struct {
 	track         models.Track
+	video         models.VideoStats
 	artCache      string
 	artWidth      int
 	artImageID    uint32
@@ -137,6 +139,7 @@ type NowPlayingKey struct {
 func (n *NowPlayingPanel) ViewKey(tick int, faded bool) NowPlayingKey {
 	return NowPlayingKey{
 		track:      n.nowPlaying.Track,
+		video:      n.nowPlaying.Video,
 		artCache:   n.artCache,
 		artWidth:   n.artWidth,
 		artImageID: n.artImageID,
@@ -184,14 +187,68 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 		lines = append(lines, "")
 	}
 	textW := max(0, inner-2)
+	text := func(style lipgloss.Style, s string) string {
+		return Center(style.Render(ansi.Truncate(s, textW, "…")), inner)
+	}
 	lines = append(lines, fade(
 		Center(theme.Bold.Render(n.title(tick)), inner),
-		Center(theme.Artist.Render(ansi.Truncate(track.Artist, textW, "…")), inner),
-		Center(theme.Dim.Render(ansi.Truncate(track.Album, textW, "…")), inner),
-		"",
-		Center(renderFormatBadge(normalizeFormat(track.Format)), inner),
+		text(theme.Artist, track.Artist),
 	)...)
+	if normalizeFormat(track.Format) == "YouTube" {
+		subscribers, counts, uploaded := videoDetails(n.nowPlaying.Video)
+		lines = append(lines, fade(
+			text(theme.Dim, subscribers),
+			text(theme.Text, counts),
+			text(theme.Dim, uploaded),
+		)...)
+	} else {
+		lines = append(lines, fade(
+			text(theme.Dim, track.Album),
+			"",
+			Center(renderFormatBadge(normalizeFormat(track.Format)), inner),
+		)...)
+	}
 	return frame.Render(n.width, n.height, lines)
+}
+
+// videoDetails returns the three lines shown below the channel of a video, in
+// place of the album, the gap and the format badge of a track. What is not
+// known is left out: the stats arrive when the video starts.
+func videoDetails(s models.VideoStats) (subscribers, counts, uploaded string) {
+	subscribers = "YouTube"
+	if s.Subscribers > 0 {
+		subscribers = CompactCount(s.Subscribers) + " subscribers"
+	}
+	var parts []string
+	if s.Views > 0 {
+		parts = append(parts, CompactCount(s.Views)+" views")
+	}
+	if s.Likes > 0 {
+		parts = append(parts, CompactCount(s.Likes)+" likes")
+	}
+	if !s.Uploaded.IsZero() {
+		uploaded = s.Uploaded.Format("Jan 2, 2006")
+	}
+	return subscribers, strings.Join(parts, " · "), uploaded
+}
+
+// CompactCount writes a count the way YouTube does: 999, 8.6K, 76.5K, 765K,
+// 39.9M, 1B. It rounds down, so that 999,999 is not 1000K.
+func CompactCount(n int64) string {
+	for _, u := range []struct {
+		size   float64
+		suffix string
+	}{{1e9, "B"}, {1e6, "M"}, {1e3, "K"}} {
+		v := float64(n) / u.size
+		switch {
+		case v >= 100:
+			return fmt.Sprintf("%d%s", int64(v), u.suffix)
+		case v >= 1:
+			s := strings.TrimSuffix(fmt.Sprintf("%.1f", math.Floor(v*10)/10), ".0")
+			return s + u.suffix
+		}
+	}
+	return fmt.Sprintf("%d", n)
 }
 
 var (

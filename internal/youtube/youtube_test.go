@@ -7,11 +7,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebasreateguib/applemusictui/internal/models"
 )
 
 func TestParseSearch(t *testing.T) {
 	out := strings.Join([]string{
-		`{"id": "iAzFA9-1tuw", "title": "Get Even", "channel": "SOFT SURGE", "duration": 187.0, "live_status": null}`,
+		`{"id": "iAzFA9-1tuw", "title": "Get Even", "channel": "SOFT SURGE", "duration": 187.0, "live_status": null, "view_count": 1234}`,
 		`{"id": "jfKfPfyJRdk", "title": "lofi radio", "channel": "", "uploader": "Lofi Girl", "duration": null, "live_status": "is_live"}`,
 		`not json`,
 		`{"id": "--flag", "title": "not a video id"}`,
@@ -19,7 +21,7 @@ func TestParseSearch(t *testing.T) {
 
 	got := parseSearch([]byte(out))
 	want := []Video{
-		{ID: "iAzFA9-1tuw", Title: "Get Even", Channel: "SOFT SURGE", Duration: 187},
+		{ID: "iAzFA9-1tuw", Title: "Get Even", Channel: "SOFT SURGE", Duration: 187, Stats: models.VideoStats{Views: 1234}},
 		{ID: "jfKfPfyJRdk", Title: "lofi radio", Channel: "Lofi Girl", Live: true},
 	}
 	if !slices.Equal(got, want) {
@@ -27,9 +29,40 @@ func TestParseSearch(t *testing.T) {
 	}
 }
 
+func TestParseResolve(t *testing.T) {
+	stream, stats, err := parseResolve([]byte(`{
+		"requested_formats": [{"url": "https://v.example/video"}, {"url": "https://v.example/audio"}],
+		"view_count": 1086508709, "like_count": 8627131, "channel_follower_count": 39900000,
+		"upload_date": "20131103", "formats": [{"url": "https://v.example/other"}]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stream != (Stream{Video: "https://v.example/video", Audio: "https://v.example/audio"}) {
+		t.Errorf("stream = %+v", stream)
+	}
+	want := models.VideoStats{Views: 1086508709, Likes: 8627131, Subscribers: 39900000,
+		Uploaded: time.Date(2013, 11, 3, 0, 0, 0, 0, time.UTC)}
+	if stats != want {
+		t.Errorf("stats = %+v, want %+v", stats, want)
+	}
+
+	// A single stream with both, and the likes hidden.
+	stream, stats, err = parseResolve([]byte(`{"url": "https://v.example/both", "like_count": null}`))
+	if err != nil || stream != (Stream{Video: "https://v.example/both"}) || stats != (models.VideoStats{}) {
+		t.Errorf("single stream: %+v, %+v, %v", stream, stats, err)
+	}
+
+	for _, out := range []string{`{}`, `{"url": "file:///etc/passwd"}`, `not json`} {
+		if _, _, err := parseResolve([]byte(out)); err == nil {
+			t.Errorf("parseResolve(%s) succeeded", out)
+		}
+	}
+}
+
 func TestResolveRejectsBadIDs(t *testing.T) {
 	for _, id := range []string{"", "--exec=x", "short", "iAzFA9-1tuw&list=1"} {
-		if _, err := Resolve(context.Background(), id); err == nil {
+		if _, _, err := Resolve(context.Background(), id); err == nil {
 			t.Errorf("Resolve(%q) succeeded", id)
 		}
 	}
@@ -72,7 +105,7 @@ func TestLivePlayback(t *testing.T) {
 		t.Fatalf("Search: %v, %d results", err, len(videos))
 	}
 	v := videos[0]
-	stream, err := Resolve(ctx, v.ID)
+	stream, _, err := Resolve(ctx, v.ID)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

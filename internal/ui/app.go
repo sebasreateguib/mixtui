@@ -377,8 +377,10 @@ func (a *App) relayout() {
 	a.yt.list.SetSize(a.layout.mainW, a.layout.bodyH-videoH)
 	a.yt.list.SetFocused(a.focus == panelTracks)
 	a.placeVideo()
-	a.queue.SetSize(a.layout.queueSize())
-	a.queue.SetFocused(a.focus == panelQueue)
+	for _, q := range []*panels.QueuePanel{&a.queue, &a.yt.upNext} {
+		q.SetSize(a.layout.queueSize())
+		q.SetFocused(a.focus == panelQueue)
+	}
 	if a.layout.wide() {
 		a.nowPlayingPanel.SetSize(a.layout.rightW, a.layout.nowPlayingH)
 	}
@@ -784,8 +786,12 @@ func (a App) columns() [][]string {
 
 	queueW, queueH := l.queueSize()
 	queue := func() []string {
-		return a.cache.queue.get(listKey{queueW, queueH, a.queue.Revision()}, func() []string {
-			return fitLines(a.queue.View(), queueW, queueH)
+		cache, panel := &a.cache.queue, &a.queue
+		if a.ytActive() {
+			cache, panel = &a.cache.ytQueue, &a.yt.upNext
+		}
+		return cache.get(listKey{queueW, queueH, panel.Revision()}, func() []string {
+			return fitLines(panel.View(), queueW, queueH)
 		})
 	}
 	if a.queueInMain() {

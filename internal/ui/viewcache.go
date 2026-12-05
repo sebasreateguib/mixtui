@@ -30,7 +30,7 @@ func (s *section) get(key any, render func() []string) []string {
 type viewCache struct {
 	sides                                     [sideLists]section
 	tracks, nowPlaying, queue, player, bottom section
-	ytList                                    section
+	ytList, ytQueue                           section
 }
 
 // The keys below identify what each section shows; size is part of them

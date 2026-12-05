@@ -42,9 +42,10 @@ type ytState struct {
 	query     string
 	searchSeq int
 
-	queue      []youtube.Video // list the current video was started from
-	index      int             // of the current video in queue
-	pending    *youtube.Video  // being resolved, before the player has it
+	queue      []youtube.Video   // list the current video was started from
+	index      int               // of the current video in queue
+	upNext     panels.QueuePanel // queue, shown in Up Next while a video is loaded
+	pending    *youtube.Video    // being resolved, before the player has it
 	resolveSeq int
 
 	// Thumbnail of the video thumbFor, shown as its artwork. Only the
@@ -68,6 +69,7 @@ type ytResolvedMsg struct {
 	seq    int
 	video  youtube.Video
 	stream youtube.Stream
+	stats  models.VideoStats
 	err    error
 }
 
@@ -81,7 +83,7 @@ type ytThumbMsg struct {
 
 func newYTState(images, frameFiles bool) ytState {
 	youtube.RemoveStaleThumbnails()
-	yt := ytState{list: panels.NewTrackList()}
+	yt := ytState{list: panels.NewTrackList(), upNext: panels.NewQueuePanel()}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {
 		yt.video = artwork.NewVideo(frameFiles)
@@ -123,6 +125,7 @@ func (a App) ytNowPlaying() models.NowPlaying {
 		Position:   st.Position,
 		Volume:     st.Volume,
 		RepeatMode: models.RepeatOff,
+		Video:      v.Stats,
 	}
 	if v.ID != "" && v.ID == a.yt.thumbFor {
 		np.ArtworkPath = a.yt.thumbPath
@@ -204,6 +207,7 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 		a.yt.video.Clear()
 	}
 	a.yt.queue, a.yt.index = queue, index
+	a.showVideoQueue()
 	v := queue[index]
 	a.yt.pending = &v
 	a.yt.resolveSeq++
@@ -214,8 +218,8 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	resolve := func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
 		defer cancel()
-		stream, err := youtube.Resolve(ctx, v.ID)
-		return ytResolvedMsg{seq: seq, video: v, stream: stream, err: err}
+		stream, stats, err := youtube.Resolve(ctx, v.ID)
+		return ytResolvedMsg{seq: seq, video: v, stream: stream, stats: stats, err: err}
 	}
 	if wasPlayingMusic {
 		return tea.Batch(resolve, thumb, refresh, pauseMusic())
@@ -263,7 +267,13 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 	a.yt.pending = nil
 	err := msg.err
 	if err == nil {
-		err = a.yt.player.Play(msg.video, msg.stream, 0)
+		v := msg.video
+		views := v.Stats.Views
+		v.Stats = msg.stats
+		if v.Stats.Views == 0 {
+			v.Stats.Views = views // from the search
+		}
+		err = a.yt.player.Play(v, msg.stream, 0)
 	}
 	if err != nil {
 		a.setNotice("YouTube: " + err.Error())
@@ -356,6 +366,33 @@ func (a *App) ytSeek(pos float64) tea.Cmd {
 		a.setNotice("YouTube: " + err.Error())
 	}
 	return a.refreshYouTube()
+}
+
+// showVideoQueue lists the queue in Up Next, with the current video marked.
+func (a *App) showVideoQueue() {
+	tracks := make([]models.QueueTrack, len(a.yt.queue))
+	for i, v := range a.yt.queue {
+		tracks[i] = models.QueueTrack{Index: i + 1, Track: videoTrack(v), IsCurrent: i == a.yt.index}
+	}
+	a.yt.upNext.SetTracks(tracks, "")
+}
+
+// upNext is the Up Next panel shown: the videos while one is loaded, the
+// queue of Apple Music otherwise.
+func (a *App) upNext() *panels.QueuePanel {
+	if a.ytActive() {
+		return &a.yt.upNext
+	}
+	return &a.queue
+}
+
+// playQueuedVideo jumps to the video selected in Up Next.
+func (a *App) playQueuedVideo() tea.Cmd {
+	qt := a.yt.upNext.Selected()
+	if qt == nil {
+		return nil
+	}
+	return a.playVideo(a.yt.queue, qt.Index-1)
 }
 
 // playSelectedVideo plays the selected result, and the results after it.

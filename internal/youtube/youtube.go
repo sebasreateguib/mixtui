@@ -16,6 +16,9 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/sebasreateguib/applemusictui/internal/models"
 )
 
 // SearchLimit is the number of results of a search. Each search is a request
@@ -34,6 +37,7 @@ type Video struct {
 	Channel  string
 	Duration float64 // seconds, 0 when unknown or live
 	Live     bool
+	Stats    models.VideoStats // the views only, until Resolve
 }
 
 // Stream holds the URLs ffmpeg plays. Audio is empty when Video has both.
@@ -80,6 +84,7 @@ type searchEntry struct {
 	Uploader   string   `json:"uploader"`
 	Duration   *float64 `json:"duration"`
 	LiveStatus string   `json:"live_status"`
+	Views      int64    `json:"view_count"`
 }
 
 // parseSearch reads one JSON object per line, skipping what is not a video.
@@ -93,6 +98,7 @@ func parseSearch(out []byte) []Video {
 			continue
 		}
 		v := Video{ID: e.ID, Title: e.Title, Channel: e.Channel, Live: e.LiveStatus == "is_live"}
+		v.Stats.Views = e.Views
 		if v.Channel == "" {
 			v.Channel = e.Uploader
 		}
@@ -104,29 +110,56 @@ func parseSearch(out []byte) []Video {
 	return videos
 }
 
-// Resolve returns the stream URLs of a video. They expire after a few hours.
-func Resolve(ctx context.Context, id string) (Stream, error) {
+// Resolve returns the stream URLs of a video, which expire after a few hours,
+// and its stats. Both come from the same request to YouTube.
+func Resolve(ctx context.Context, id string) (Stream, models.VideoStats, error) {
 	if !videoID.MatchString(id) {
-		return Stream{}, fmt.Errorf("invalid video id %q", id)
+		return Stream{}, models.VideoStats{}, fmt.Errorf("invalid video id %q", id)
 	}
-	out, err := ytdlp(ctx, "--no-playlist", "-f", streamFormat, "--print", "urls", "https://www.youtube.com/watch?v="+id)
+	out, err := ytdlp(ctx, "--no-playlist", "-f", streamFormat, "--dump-json", "https://www.youtube.com/watch?v="+id)
 	if err != nil {
-		return Stream{}, err
+		return Stream{}, models.VideoStats{}, err
 	}
-	var urls []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, "http") {
-			urls = append(urls, line)
-		}
+	return parseResolve(out)
+}
+
+// resolveEntry is the part of yt-dlp's JSON that Resolve uses. A format made
+// of two streams has their URLs in requested_formats, video first; a single
+// one has its URL at the top.
+type resolveEntry struct {
+	URL              string `json:"url"`
+	RequestedFormats []struct {
+		URL string `json:"url"`
+	} `json:"requested_formats"`
+	Views       int64  `json:"view_count"`
+	Likes       int64  `json:"like_count"`
+	Subscribers int64  `json:"channel_follower_count"`
+	UploadDate  string `json:"upload_date"` // YYYYMMDD
+}
+
+func parseResolve(out []byte) (Stream, models.VideoStats, error) {
+	var e resolveEntry
+	if err := json.Unmarshal(out, &e); err != nil {
+		return Stream{}, models.VideoStats{}, fmt.Errorf("unexpected answer from yt-dlp: %w", err)
 	}
-	switch len(urls) {
-	case 1:
-		return Stream{Video: urls[0]}, nil
-	case 2:
-		return Stream{Video: urls[0], Audio: urls[1]}, nil
+	stats := models.VideoStats{Views: e.Views, Likes: e.Likes, Subscribers: e.Subscribers}
+	if t, err := time.Parse("20060102", e.UploadDate); err == nil {
+		stats.Uploaded = t
+	}
+
+	var s Stream
+	switch {
+	case len(e.RequestedFormats) == 2:
+		s = Stream{Video: e.RequestedFormats[0].URL, Audio: e.RequestedFormats[1].URL}
+	case len(e.RequestedFormats) == 1:
+		s = Stream{Video: e.RequestedFormats[0].URL}
 	default:
-		return Stream{}, errors.New("yt-dlp found no playable stream")
+		s = Stream{Video: e.URL}
 	}
+	if !strings.HasPrefix(s.Video, "http") || (s.Audio != "" && !strings.HasPrefix(s.Audio, "http")) {
+		return Stream{}, models.VideoStats{}, errors.New("yt-dlp found no playable stream")
+	}
+	return s, stats, nil
 }
 
 func ytdlp(ctx context.Context, args ...string) ([]byte, error) {

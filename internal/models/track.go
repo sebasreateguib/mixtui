@@ -53,6 +53,14 @@ type NowPlaying struct {
 	RepeatMode     RepeatMode
 	Volume         int    // 0-100
 	ArtworkPath    string // path to temp JPEG artwork file, "" if none
+	Video          VideoStats
+}
+
+// VideoStats are the numbers YouTube shows under a video. Zero is unknown:
+// a channel can hide its likes, and search results only have the views.
+type VideoStats struct {
+	Views, Likes, Subscribers int64
+	Uploaded                  time.Time
 }
 
 // QueueTrack is a track entry in the current queue.

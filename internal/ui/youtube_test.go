@@ -159,3 +159,35 @@ func TestVideoThumbnailIsTheArtwork(t *testing.T) {
 		t.Fatal("Close left the thumbnail")
 	}
 }
+
+// While a video is loaded Up Next lists the videos, and enter there plays one.
+func TestUpNextShowsTheVideos(t *testing.T) {
+	appleNext := "日本語の曲 🎵 8"
+	a := send(t, filledApp(t), press("y"))
+	videos := []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video", Channel: "Chan"},
+		{ID: "bbbbbbbbbbb", Title: "Second video", Channel: "Chan"},
+		{ID: "ccccccccccc", Title: "Third video", Channel: "Chan"},
+	}
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: videos})
+	if !strings.Contains(checkScreen(t, a), appleNext) {
+		t.Fatal("Up Next lost the queue of Apple Music before a video started")
+	}
+
+	a = send(t, a, press("down"), press("enter"))
+	screen := checkScreen(t, a)
+	upNext := screen[strings.Index(screen, "Up Next"):]
+	if strings.Contains(upNext, appleNext) || !strings.Contains(upNext, "▶ Second video") || !strings.Contains(upNext, "Third video") {
+		t.Fatalf("Up Next does not show the videos:\n%s", upNext)
+	}
+
+	a = send(t, a, press("5"), press("down"), press("enter"))
+	if !a.ytActive() || a.yt.index != 2 || a.yt.pending == nil || a.yt.pending.ID != "ccccccccccc" {
+		t.Fatalf("enter in Up Next did not play the third video: index %d", a.yt.index)
+	}
+
+	a = send(t, a, press("x"))
+	if !strings.Contains(checkScreen(t, a), appleNext) {
+		t.Fatal("the queue of Apple Music did not come back after the video stopped")
+	}
+}
