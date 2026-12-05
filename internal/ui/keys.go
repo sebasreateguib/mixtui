@@ -32,6 +32,7 @@ var helpBindings = []panels.Binding{
 	{Key: "y", Text: "Show YouTube / back to Apple Music"},
 	{Key: "/", Text: "Search YouTube (while it is shown)"},
 	{Key: "enter", Text: "Play the video and the ones after it"},
+	{Key: "1 2 3", Text: "Searches, channels of the results, history"},
 	{Key: "x", Text: "Stop the video"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
 	{},
@@ -171,6 +172,12 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case panelQueue:
 		a.upNext().HandleKey(key)
 	default:
+		if a.yt.on {
+			if a.yt.sides[a.focus].HandleKey(key) {
+				return a.ytPreview()
+			}
+			return nil
+		}
 		if a.sides[a.focus].HandleKey(key) {
 			return a.preview()
 		}
@@ -206,14 +213,13 @@ func (a *App) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 // open enters the selected list, or plays the selected track.
 func (a *App) open() tea.Cmd {
 	switch {
+	case a.focus < sideLists && a.yt.on:
+		return a.ytOpen()
+
 	case a.focus < sideLists:
 		ctx, ok := a.selectedContext()
 		if !ok {
 			return nil
-		}
-		if a.yt.on { // the list opens where the tracks are
-			a.yt.on = false
-			a.relayout()
 		}
 		// Do not wait for the preview: the tracks must match the selection.
 		cmd := a.showContext(ctx)

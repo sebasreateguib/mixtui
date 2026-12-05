@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,5 +221,85 @@ func TestResultsShowViewsAndVerified(t *testing.T) {
 	end := func(l, s string) int { return ansi.StringWidth(l[:strings.Index(l, s)+len(s)]) }
 	if e := end(header, "Views"); end(first, "1B") != e || end(second, "76.5K") != e {
 		t.Fatalf("views not aligned right:\n%s\n%s\n%s", header, first, second)
+	}
+}
+
+// With YouTube shown the lists on the left are its searches, the channels of
+// the results and the videos played.
+func TestYouTubeSideLists(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	screen := checkScreen(t, a)
+	for _, want := range []string{"Searches", "Channels", "History", "Press / to search"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("left column lacks %q", want)
+		}
+	}
+	if strings.Contains(screen, "Playlists") {
+		t.Fatal("the lists of Apple Music are still shown")
+	}
+
+	videos := []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video", Channel: "Alpha", Verified: true},
+		{ID: "bbbbbbbbbbb", Title: "Second video", Channel: "Beta"},
+		{ID: "ccccccccccc", Title: "Third video", Channel: "Alpha", Verified: true},
+	}
+	search := func(a App, query string) App {
+		a = send(t, a, press("/"))
+		for _, r := range query {
+			a = send(t, a, press(string(r)))
+		}
+		return send(t, a, press("enter"))
+	}
+	a = search(a, "lofi")
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "lofi", videos: videos})
+	a = search(a, "jazz")
+	a = search(a, "lofi") // again: first, once, and without asking YouTube
+	if got := a.config.YouTubeSearches; !slices.Equal(got, []string{"lofi", "jazz"}) {
+		t.Fatalf("searches = %q", got)
+	}
+	if a.yt.list.Len() != 3 {
+		t.Fatal("a search made before in this run was not shown at once")
+	}
+
+	// Channels, by first appearance, filter the results as the cursor moves.
+	a = send(t, a, press("2"))
+	screen = checkScreen(t, a)
+	for _, want := range []string{"All channels", "Alpha ✓", "Beta"} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("channels lack %q", want)
+		}
+	}
+	a = send(t, a, press("down"))
+	if a.yt.list.Len() != 2 || strings.Contains(checkScreen(t, a), "Second video") {
+		t.Fatal("selecting Alpha did not filter the results")
+	}
+	a = send(t, a, press("enter"), press("down"), press("enter"))
+	if a.yt.pending == nil || a.yt.pending.ID != "ccccccccccc" || len(a.yt.queue) != 2 {
+		t.Fatal("the filtered results are not the ones played")
+	}
+
+	// Played videos go first in the history, and enter plays them again.
+	a.rememberVideo(videos[0])
+	a.rememberVideo(videos[2])
+	a.rememberVideo(videos[0])
+	if h := a.config.YouTubeHistory; len(h) != 2 || h[0].ID != "aaaaaaaaaaa" || !h[0].Verified {
+		t.Fatalf("history = %+v", h)
+	}
+	a = send(t, a, press("3"), press("down"), press("enter"))
+	if a.yt.pending == nil || a.yt.pending.ID != "ccccccccccc" {
+		t.Fatal("enter in the history did not play the video")
+	}
+
+	// The searches and the history come back in the next run.
+	b := NewApp(140, 45, a.config, false, false)
+	b.yt.on = true
+	if b.yt.sides[ytSearches].Len() != 2 || b.yt.sides[ytHistory].Len() != 2 {
+		t.Fatal("the searches or the history were not restored")
+	}
+	b.Close()
+
+	a = send(t, a, press("y"))
+	if !strings.Contains(checkScreen(t, a), "Playlists") {
+		t.Fatal("the lists of Apple Music did not come back")
 	}
 }

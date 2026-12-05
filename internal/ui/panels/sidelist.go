@@ -24,11 +24,18 @@ type SideList struct {
 	focused       bool
 	active        bool // its selection is the one shown in the tracks panel
 	loading       bool
-	revision      int // grows with every change to what View shows
+	empty         string // shown when there are no rows
+	revision      int    // grows with every change to what View shows
 }
 
 func NewSideList(key, title string) SideList {
-	return SideList{key: key, title: title, loading: true}
+	return SideList{key: key, title: title, loading: true, empty: "Empty"}
+}
+
+// SetEmpty sets the text shown when there are no rows.
+func (s *SideList) SetEmpty(text string) {
+	s.empty = text
+	s.revision++
 }
 
 // SetItems replaces the rows, keeping the selected one if it still exists.
@@ -100,7 +107,7 @@ func (s *SideList) View() string {
 		Top:    s.cur.top, Visible: s.cur.rows, Total: len(s.items),
 	}
 	if len(s.items) == 0 {
-		text := "Empty"
+		text := s.empty
 		if s.loading {
 			text = "Loading…"
 		}

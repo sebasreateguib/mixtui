@@ -207,7 +207,7 @@ func NewApp(width, height int, cfg config.Config, imagesSupported, frameFiles bo
 		config:          cfg,
 		imagesSupported: imagesSupported,
 		cellRatio:       cellRatio(),
-		yt:              newYTState(imagesSupported, frameFiles),
+		yt:              newYTState(imagesSupported, frameFiles, cfg),
 	}
 	app.context = trackContext{kind: kindLibrary}
 	app.tracks.SetLoading(kindLibrary, app.context.title())
@@ -366,7 +366,11 @@ func (a App) queueInMain() bool {
 
 // relayout recomputes the size and state of every panel.
 func (a *App) relayout() {
-	a.layout = newLayout(a.width, a.height, int(a.activeSide), a.sides[panelPlaylists].Len())
+	a.layout = newLayout(a.width, a.height, int(a.activeSide), a.leftLists()[0].Len())
+	for i := range a.yt.sides {
+		a.yt.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
+		a.yt.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i))
+	}
 	for i := range a.sides {
 		a.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i) && a.context.kind != kindSearch)
@@ -392,7 +396,11 @@ func (a *App) focusPanel(p panel) tea.Cmd {
 	var cmd tea.Cmd
 	if p < sideLists {
 		a.activeSide = p
-		cmd = a.preview()
+		if a.yt.on {
+			cmd = a.ytPreview()
+		} else {
+			cmd = a.preview()
+		}
 	}
 	a.relayout()
 	return cmd
@@ -777,10 +785,14 @@ func (a App) columns() [][]string {
 	l := a.layout
 
 	var left []string
-	for i := range a.sides {
-		key := listKey{l.leftW, l.sideH[i], a.sides[i].Revision()}
-		left = append(left, a.cache.sides[i].get(key, func() []string {
-			return fitLines(a.sides[i].View(), l.leftW, l.sideH[i])
+	sides, cache := a.leftLists(), &a.cache.sides
+	if a.yt.on {
+		cache = &a.cache.ytSides
+	}
+	for i := range sides {
+		key := listKey{l.leftW, l.sideH[i], sides[i].Revision()}
+		left = append(left, cache[i].get(key, func() []string {
+			return fitLines(sides[i].View(), l.leftW, l.sideH[i])
 		})...)
 	}
 

@@ -31,6 +31,7 @@ type viewCache struct {
 	sides                                     [sideLists]section
 	tracks, nowPlaying, queue, player, bottom section
 	ytList, ytQueue                           section
+	ytSides                                   [sideLists]section
 }
 
 // The keys below identify what each section shows; size is part of them

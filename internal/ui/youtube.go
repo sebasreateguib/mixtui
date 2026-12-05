@@ -10,6 +10,7 @@ import (
 
 	"github.com/sebasreateguib/applemusictui/internal/applescript"
 	"github.com/sebasreateguib/applemusictui/internal/artwork"
+	"github.com/sebasreateguib/applemusictui/internal/config"
 	"github.com/sebasreateguib/applemusictui/internal/models"
 	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
 	"github.com/sebasreateguib/applemusictui/internal/youtube"
@@ -35,12 +36,16 @@ const (
 // bar) act on it, and the player bar and Now Playing show it. Apple Music is
 // paused when a video starts, and a video is stopped when a track starts.
 type ytState struct {
-	on   bool
-	list panels.TrackList // search results
+	on    bool
+	list  panels.TrackList // search results
+	sides [sideLists]panels.SideList
 
 	results   []youtube.Video
+	shown     []youtube.Video // results of the channel selected, in list
+	empty     string          // shown in list when there are no results
 	query     string
 	searchSeq int
+	cached    map[string][]youtube.Video // results of each search of this run
 
 	queue      []youtube.Video   // list the current video was started from
 	index      int               // of the current video in queue
@@ -81,9 +86,14 @@ type ytThumbMsg struct {
 	err  error
 }
 
-func newYTState(images, frameFiles bool) ytState {
+func newYTState(images, frameFiles bool, cfg config.Config) ytState {
 	youtube.RemoveStaleThumbnails()
-	yt := ytState{list: panels.NewTrackList(), upNext: panels.NewQueuePanel()}
+	yt := ytState{
+		list:   panels.NewTrackList(),
+		sides:  newYTSides(cfg),
+		upNext: panels.NewQueuePanel(),
+		cached: map[string][]youtube.Video{},
+	}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {
 		yt.video = artwork.NewVideo(frameFiles)
@@ -171,37 +181,43 @@ func (a *App) toggleYouTube() tea.Cmd {
 	return nil
 }
 
+// searchYouTube shows the results of a query, searched again only if it was
+// not searched before in this run.
 func (a *App) searchYouTube(query string) tea.Cmd {
 	a.yt.on = true
 	a.yt.searchSeq++
 	a.yt.query = query
-	a.yt.list.SetLoading(kindYouTube, query)
 	a.focus = panelTracks
-	a.relayout()
+	save := a.rememberSearch(query)
 	seq := a.yt.searchSeq
-	return func() tea.Msg {
+	if videos, ok := a.yt.cached[query]; ok {
+		a.receiveYTSearch(ytSearchMsg{seq: seq, query: query, videos: videos})
+		a.relayout()
+		return save
+	}
+	a.yt.list.SetLoading(kindYouTube, query)
+	a.relayout()
+	return tea.Batch(save, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ytSearchTimeout)
 		defer cancel()
 		videos, err := youtube.Search(ctx, query)
 		return ytSearchMsg{seq: seq, query: query, videos: videos, err: err}
-	}
+	})
 }
 
 func (a *App) receiveYTSearch(msg ytSearchMsg) {
 	if msg.seq != a.yt.searchSeq {
 		return
 	}
-	empty := "Nothing found for \"" + msg.query + "\""
+	a.yt.empty = "Nothing found for \"" + msg.query + "\""
 	if msg.err != nil {
-		empty = msg.err.Error()
+		a.yt.empty = msg.err.Error()
+	} else {
+		a.yt.cached[msg.query] = msg.videos
 	}
 	a.yt.results = msg.videos
-	tracks := make([]models.Track, len(msg.videos))
-	for i, v := range msg.videos {
-		tracks[i] = videoTrack(v)
-	}
-	a.yt.list.SetTracks(kindYouTube, msg.query, tracks, empty)
-	a.markCurrentVideo()
+	a.setChannels()
+	a.showResults()
 }
 
 // playVideo plays a video of queue, which the next and previous keys go
@@ -282,11 +298,11 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 		if v.Stats.Views == 0 {
 			v.Stats.Views = views // from the search
 		}
-		err = a.yt.player.Play(v, msg.stream, 0)
+		if err = a.yt.player.Play(v, msg.stream, 0); err == nil {
+			return tea.Batch(a.rememberVideo(v), a.refreshYouTube())
+		}
 	}
-	if err != nil {
-		a.setNotice("YouTube: " + err.Error())
-	}
+	a.setNotice("YouTube: " + err.Error())
 	return a.refreshYouTube()
 }
 
@@ -407,10 +423,10 @@ func (a *App) playQueuedVideo() tea.Cmd {
 // playSelectedVideo plays the selected result, and the results after it.
 func (a *App) playSelectedVideo() tea.Cmd {
 	i := a.yt.list.SelectedIndex() - 1
-	if i < 0 || i >= len(a.yt.results) {
+	if i < 0 || i >= len(a.yt.shown) {
 		return nil
 	}
-	return a.playVideo(slices.Clone(a.yt.results), i)
+	return a.playVideo(slices.Clone(a.yt.shown), i)
 }
 
 // videoArea returns the size of the video panel and of the picture in it, in
