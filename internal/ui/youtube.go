@@ -133,8 +133,17 @@ func (a App) ytNowPlaying() models.NowPlaying {
 	return np
 }
 
+// videoTrack shows a video as a track. The check mark of a verified channel is
+// part of its name, as on YouTube.
 func videoTrack(v youtube.Video) models.Track {
-	return models.Track{Name: v.Title, Artist: v.Channel, Album: "YouTube", Duration: v.Duration, Format: "YouTube"}
+	channel := v.Channel
+	if v.Verified && channel != "" {
+		channel += " ✓"
+	}
+	return models.Track{
+		Name: v.Title, Artist: channel, Album: "YouTube", Duration: v.Duration,
+		Format: "YouTube", Views: v.Stats.Views,
+	}
 }
 
 // displayedNowPlaying is what the player bar and Now Playing show.

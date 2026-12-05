@@ -13,7 +13,7 @@ import (
 
 func TestParseSearch(t *testing.T) {
 	out := strings.Join([]string{
-		`{"id": "iAzFA9-1tuw", "title": "Get Even", "channel": "SOFT SURGE", "duration": 187.0, "live_status": null, "view_count": 1234}`,
+		`{"id": "iAzFA9-1tuw", "title": "Get Even", "channel": "SOFT SURGE", "duration": 187.0, "live_status": null, "view_count": 1234, "channel_is_verified": true}`,
 		`{"id": "jfKfPfyJRdk", "title": "lofi radio", "channel": "", "uploader": "Lofi Girl", "duration": null, "live_status": "is_live"}`,
 		`not json`,
 		`{"id": "--flag", "title": "not a video id"}`,
@@ -21,7 +21,7 @@ func TestParseSearch(t *testing.T) {
 
 	got := parseSearch([]byte(out))
 	want := []Video{
-		{ID: "iAzFA9-1tuw", Title: "Get Even", Channel: "SOFT SURGE", Duration: 187, Stats: models.VideoStats{Views: 1234}},
+		{ID: "iAzFA9-1tuw", Title: "Get Even", Channel: "SOFT SURGE", Duration: 187, Verified: true, Stats: models.VideoStats{Views: 1234}},
 		{ID: "jfKfPfyJRdk", Title: "lofi radio", Channel: "Lofi Girl", Live: true},
 	}
 	if !slices.Equal(got, want) {

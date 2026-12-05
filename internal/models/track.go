@@ -29,10 +29,11 @@ type Track struct {
 	Album    string
 	Duration float64 // seconds
 	Format   string
+	Views    int64 // of a YouTube video, 0 otherwise or when unknown
 }
 
-// Same reports whether both are the same track. Details such as the format are
-// not always known.
+// Same reports whether both are the same track. Details such as the format or
+// the views are not always known, or the same.
 func (t Track) Same(o Track) bool {
 	return t.Name == o.Name && t.Artist == o.Artist && t.Album == o.Album
 }

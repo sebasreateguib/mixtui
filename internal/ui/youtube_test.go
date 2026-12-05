@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sebasreateguib/applemusictui/internal/models"
 	"github.com/sebasreateguib/applemusictui/internal/youtube"
 )
 
@@ -189,5 +190,35 @@ func TestUpNextShowsTheVideos(t *testing.T) {
 	a = send(t, a, press("x"))
 	if !strings.Contains(checkScreen(t, a), appleNext) {
 		t.Fatal("the queue of Apple Music did not come back after the video stopped")
+	}
+}
+
+// The results have a column of views, aligned right, and a check mark after
+// verified channels.
+func TestResultsShowViewsAndVerified(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	videos := []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "Story of My Life", Channel: "One Direction", Duration: 248, Verified: true,
+			Stats: models.VideoStats{Views: 1086508709}},
+		{ID: "bbbbbbbbbbb", Title: "A cover", Channel: "Someone", Duration: 246, Stats: models.VideoStats{Views: 76543}},
+	}
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: videos})
+	lines := strings.Split(checkScreen(t, a), "\n")
+	row := func(text string) string {
+		for _, l := range lines {
+			if strings.Contains(l, text) {
+				return l
+			}
+		}
+		t.Fatalf("no line with %q", text)
+		return ""
+	}
+	header, first, second := row("Views"), row("Story of My Life"), row("A cover")
+	if !strings.Contains(first, "One Direction ✓") || strings.Contains(second, "✓") {
+		t.Fatalf("check marks wrong:\n%s\n%s", first, second)
+	}
+	end := func(l, s string) int { return ansi.StringWidth(l[:strings.Index(l, s)+len(s)]) }
+	if e := end(header, "Views"); end(first, "1B") != e || end(second, "76.5K") != e {
+		t.Fatalf("views not aligned right:\n%s\n%s\n%s", header, first, second)
 	}
 }

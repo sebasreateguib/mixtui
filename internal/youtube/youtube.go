@@ -37,6 +37,7 @@ type Video struct {
 	Channel  string
 	Duration float64 // seconds, 0 when unknown or live
 	Live     bool
+	Verified bool              // the channel is verified by YouTube
 	Stats    models.VideoStats // the views only, until Resolve
 }
 
@@ -85,6 +86,7 @@ type searchEntry struct {
 	Duration   *float64 `json:"duration"`
 	LiveStatus string   `json:"live_status"`
 	Views      int64    `json:"view_count"`
+	Verified   bool     `json:"channel_is_verified"`
 }
 
 // parseSearch reads one JSON object per line, skipping what is not a video.
@@ -97,7 +99,7 @@ func parseSearch(out []byte) []Video {
 		if json.Unmarshal(sc.Bytes(), &e) != nil || !videoID.MatchString(e.ID) {
 			continue
 		}
-		v := Video{ID: e.ID, Title: e.Title, Channel: e.Channel, Live: e.LiveStatus == "is_live"}
+		v := Video{ID: e.ID, Title: e.Title, Channel: e.Channel, Live: e.LiveStatus == "is_live", Verified: e.Verified}
 		v.Stats.Views = e.Views
 		if v.Channel == "" {
 			v.Channel = e.Uploader

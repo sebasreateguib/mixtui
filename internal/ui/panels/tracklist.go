@@ -140,7 +140,11 @@ func (t *TrackList) View() string {
 	cols := t.columns(inner)
 	from, to := t.cur.window()
 	lines := make([]string, 0, to-from+1)
-	lines = append(lines, cols.render([]string{"", "#", "Title", "Artist", "Album", "Time"}, func(int) lipgloss.Style { return theme.Dim }, theme.Dim))
+	fourth := "Album"
+	if t.kind == "youtube" {
+		fourth = fmt.Sprintf("%*s", cols[4], "Views")
+	}
+	lines = append(lines, cols.render([]string{"", "#", "Title", "Artist", fourth, "Time"}, func(int) lipgloss.Style { return theme.Dim }, theme.Dim))
 	for i := from; i < to; i++ {
 		lines = append(lines, t.row(i, cols))
 	}
@@ -175,12 +179,23 @@ func (t *TrackList) row(i int, cols trackColumns) string {
 	if tr.Duration > 0 {
 		duration = formatTrackDuration(tr.Duration)
 	}
-	cells := []string{marker, strconv.Itoa(i + 1), tr.Name, tr.Artist, tr.Album, duration}
+	fourth := tr.Album
+	if t.kind == "youtube" {
+		fourth = ""
+		if tr.Views > 0 {
+			fourth = fmt.Sprintf("%*s", cols[4], CompactCount(tr.Views)) // aligned right
+		}
+	}
+	cells := []string{marker, strconv.Itoa(i + 1), tr.Name, tr.Artist, fourth, duration}
 	return cols.render(cells, func(c int) lipgloss.Style { return styles[c] }, gap)
 }
 
-// trackColumns holds the width of each column, 0 for the hidden ones.
+// trackColumns holds the width of each column, 0 for the hidden ones. The
+// fourth one is the album, or the views of a video.
 type trackColumns [6]int
+
+// viewsWidth fits the longest count CompactCount writes, such as 99.9M.
+const viewsWidth = 5
 
 func (t *TrackList) columns(width int) trackColumns {
 	const gaps = 2
@@ -190,6 +205,7 @@ func (t *TrackList) columns(width int) trackColumns {
 	// there is no room for it.
 	artist := t.kind != "artist" && width >= 40
 	album := t.kind != "album" && t.kind != "youtube" && width >= 62
+	views := t.kind == "youtube" && width >= 50
 
 	flex := width - 1 - cols[0] - 1 - cols[1] - gaps - gaps - cols[5] - 1
 	if totalDuration(t.tracks) == "" { // search results have no duration
@@ -202,6 +218,9 @@ func (t *TrackList) columns(width int) trackColumns {
 	if album {
 		flex -= gaps
 	}
+	if views {
+		flex -= gaps + viewsWidth
+	}
 	flex = max(4, flex)
 	switch {
 	case artist && album:
@@ -212,6 +231,9 @@ func (t *TrackList) columns(width int) trackColumns {
 		cols[4] = flex * 42 / 100
 	}
 	cols[2] = flex - cols[3] - cols[4]
+	if views {
+		cols[4] = viewsWidth
+	}
 	return cols
 }
 
