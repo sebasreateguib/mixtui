@@ -139,6 +139,7 @@ Press `?` in the player to see them all.
 | `PgUp` `PgDn` / `Ctrl+U` `Ctrl+D` | Move a page |
 | `g` `G` / `Home` `End` | First / last |
 | `c` | Go to the track that is playing |
+| `f` | Filter the tracks by title, artist or album (in Tracks) |
 
 **Playback**
 

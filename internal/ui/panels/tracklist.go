@@ -15,10 +15,17 @@ import (
 
 // TrackList is the main panel: the tracks of the selected playlist, artist or
 // album, or the results of a search.
+//
+// It can be filtered like a SideList: only the tracks whose title, artist or
+// album has the filter are listed, below a line with the filter. They keep
+// their number in the whole list.
 type TrackList struct {
 	title         string
 	kind          string // "playlist", "artist", "album", "library", "search"
 	tracks        []models.Track
+	shown         []int // the index in tracks of each row, those that match the filter
+	filter        string
+	typing        bool // the filter is being typed
 	current       models.Track
 	cur           cursor
 	width, height int
@@ -30,21 +37,87 @@ type TrackList struct {
 
 func NewTrackList() TrackList { return TrackList{loading: true} }
 
-// SetLoading empties the list until SetTracks is called.
+// SetLoading empties the list until SetTracks is called. The filter is
+// cleared: it belonged to the tracks that were there.
 func (t *TrackList) SetLoading(kind, title string) {
 	t.kind, t.title = kind, title
 	t.tracks, t.loading = nil, true
+	t.filter, t.typing = "", false
 	t.cur = cursor{rows: t.cur.rows}
-	t.revision++
+	t.apply()
 }
 
-// SetTracks fills the list; empty is shown when there are no tracks.
+// SetTracks fills the list; empty is shown when there are no tracks. The
+// filter stays only if the list is the same one.
 func (t *TrackList) SetTracks(kind, title string, tracks []models.Track, empty string) {
+	if kind != t.kind || title != t.title {
+		t.filter, t.typing = "", false
+	}
 	t.kind, t.title = kind, title
 	t.tracks, t.loading, t.empty = tracks, false, empty
 	t.cur = cursor{rows: t.cur.rows}
-	t.cur.setTotal(len(tracks))
+	t.apply()
+}
+
+// SetFilter lists only the tracks whose title, artist or album has text,
+// ignoring case. Typing shows a cursor after the filter.
+func (t *TrackList) SetFilter(text string, typing bool) {
+	selected := t.SelectedIndex()
+	t.filter, t.typing = text, typing
+	t.apply()
+	if !t.selectIndex(selected - 1) {
+		t.cur.set(0) // the first match
+	}
+}
+
+// Filter returns the filter, and whether it is being typed.
+func (t *TrackList) Filter() (text string, typing bool) { return t.filter, t.typing }
+
+// Filtered reports whether the line of the filter is shown.
+func (t *TrackList) Filtered() bool { return t.typing || t.filter != "" }
+
+// apply lists the tracks that match the filter.
+func (t *TrackList) apply() {
+	t.shown = t.shown[:0]
+	want := strings.ToLower(t.filter)
+	for i, tr := range t.tracks {
+		if want == "" || matches(tr, want) {
+			t.shown = append(t.shown, i)
+		}
+	}
+	t.cur.setTotal(len(t.shown))
+	t.setRows()
 	t.revision++
+}
+
+func matches(tr models.Track, want string) bool {
+	for _, field := range []string{tr.Name, tr.Artist, tr.Album} {
+		if strings.Contains(strings.ToLower(field), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectIndex selects the row of tracks[index], if it is listed.
+func (t *TrackList) selectIndex(index int) bool {
+	for row, i := range t.shown {
+		if i == index {
+			t.cur.set(row)
+			t.revision++
+			return true
+		}
+	}
+	return false
+}
+
+// setRows leaves out the frame, the column titles and the line of the filter.
+func (t *TrackList) setRows() {
+	rows := t.height - 3
+	if t.Filtered() {
+		rows--
+	}
+	t.cur.setRows(rows)
 }
 
 // SetCurrent marks the track that is playing.
@@ -55,32 +128,39 @@ func (t *TrackList) SetCurrent(track models.Track) {
 	}
 }
 
-func (t *TrackList) Len() int { return len(t.tracks) }
+// Len is the number of tracks listed, those that match the filter.
+func (t *TrackList) Len() int { return len(t.shown) }
 
-// SelectedIndex returns the 1-based position of the selected track, 0 if none.
+// Total is the number of tracks, whatever the filter.
+func (t *TrackList) Total() int { return len(t.tracks) }
+
+// SelectedIndex returns the 1-based position of the selected track in the
+// whole list, whatever the filter, 0 if none.
 func (t *TrackList) SelectedIndex() int {
-	if len(t.tracks) == 0 {
+	if len(t.shown) == 0 {
 		return 0
 	}
-	return t.cur.index + 1
+	return t.shown[t.cur.index] + 1
 }
 
-// Selected returns the selected track, or nil if the list is empty.
+// Selected returns the selected track, or nil if no track is listed.
 func (t *TrackList) Selected() *models.Track {
-	if len(t.tracks) == 0 {
+	if len(t.shown) == 0 {
 		return nil
 	}
-	tr := t.tracks[t.cur.index]
+	tr := t.tracks[t.shown[t.cur.index]]
 	return &tr
 }
 
-// SelectCurrent selects the track that is playing, if it is in the list.
+// SelectCurrent selects the track that is playing, if it is listed.
 func (t *TrackList) SelectCurrent() bool {
-	for i, tr := range t.tracks {
-		if t.current.Name != "" && tr.Same(t.current) {
-			t.cur.set(i)
+	if t.current.Name == "" {
+		return false
+	}
+	for _, i := range t.shown {
+		if t.tracks[i].Same(t.current) {
+			t.selectIndex(i)
 			t.cur.center()
-			t.revision++
 			return true
 		}
 	}
@@ -89,7 +169,7 @@ func (t *TrackList) SelectCurrent() bool {
 
 func (t *TrackList) SetSize(width, height int) {
 	t.width, t.height = width, height
-	t.cur.setRows(height - 3) // frame and column titles
+	t.setRows()
 	t.revision++
 }
 
@@ -120,8 +200,8 @@ func (t *TrackList) View() string {
 	}
 	frame := Frame{
 		Key: "4", Title: name, Focused: t.focused,
-		Footer: position(t.cur.index, len(t.tracks)),
-		Top:    t.cur.top, Visible: t.cur.rows, Total: len(t.tracks),
+		Footer: position(t.cur.index, len(t.shown)),
+		Top:    t.cur.top, Visible: t.cur.rows, Total: len(t.shown),
 	}
 	if t.title != "" {
 		frame.Title += " - " + t.title
@@ -129,29 +209,38 @@ func (t *TrackList) View() string {
 	if total := totalDuration(t.tracks); total != "" {
 		frame.Info = theme.Dim.Render(" " + total + " ")
 	}
-	if len(t.tracks) == 0 {
+	var lines []string
+	rows := t.height - 2
+	if t.Filtered() {
+		lines = append(lines, FilterLine(t.filter, t.typing, inner))
+		rows--
+	}
+	if len(t.shown) == 0 {
 		text := t.empty
-		if t.loading {
+		switch {
+		case t.loading:
 			text = "Loading…"
+		case len(t.tracks) > 0:
+			text = "No match"
 		}
-		return frame.Render(t.width, t.height, message(text, inner, t.height-2))
+		return frame.Render(t.width, t.height, append(lines, message(text, inner, rows)...))
 	}
 
 	cols := t.columns(inner)
 	from, to := t.cur.window()
-	lines := make([]string, 0, to-from+1)
 	fourth := "Album"
 	if t.kind == "youtube" {
 		fourth = fmt.Sprintf("%*s", cols[4], "Views")
 	}
 	lines = append(lines, cols.render([]string{"", "#", "Title", "Artist", fourth, "Time"}, func(int) lipgloss.Style { return theme.Dim }, theme.Dim))
-	for i := from; i < to; i++ {
-		lines = append(lines, t.row(i, cols))
+	for row := from; row < to; row++ {
+		lines = append(lines, t.row(row, cols))
 	}
 	return frame.Render(t.width, t.height, lines)
 }
 
-func (t *TrackList) row(i int, cols trackColumns) string {
+func (t *TrackList) row(row int, cols trackColumns) string {
+	i := t.shown[row]
 	tr := t.tracks[i]
 	playing := t.current.Name != "" && tr.Same(t.current)
 
@@ -162,7 +251,7 @@ func (t *TrackList) row(i int, cols trackColumns) string {
 		styles[1], styles[2] = theme.Active, theme.Active
 	}
 	gap := theme.Text
-	if i == t.cur.index {
+	if row == t.cur.index {
 		bg := theme.ActiveBg
 		if t.focused {
 			bg = theme.SelectedBg

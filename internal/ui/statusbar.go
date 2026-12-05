@@ -136,7 +136,11 @@ type hint struct{ action, key string }
 
 func hintsFor(focus panel, youtube, filtering bool) []hint {
 	if filtering {
-		return []hint{{"Search again", "enter"}, {"Move", "↑/↓"}, {"Clear filter", "esc"}}
+		first := hint{"Play", "enter"}
+		if youtube {
+			first = hint{"Search again", "enter"}
+		}
+		return []hint{first, {"Move", "↑/↓"}, {"Clear filter", "esc"}}
 	}
 	if youtube {
 		var hints []hint
@@ -151,7 +155,7 @@ func hintsFor(focus panel, youtube, filtering bool) []hint {
 	var hints []hint
 	switch focus {
 	case panelTracks:
-		hints = append(hints, hint{"Play", "enter"})
+		hints = append(hints, hint{"Play", "enter"}, hint{"Filter", "f"})
 	case panelPlaylists, panelArtists, panelAlbums:
 		hints = append(hints, hint{"Open", "enter"})
 	}

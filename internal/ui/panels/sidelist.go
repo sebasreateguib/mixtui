@@ -172,7 +172,7 @@ func (s *SideList) View() string {
 	var lines []string
 	rows := s.height - 2
 	if s.Filtered() {
-		lines = append(lines, s.filterLine(inner))
+		lines = append(lines, FilterLine(s.filter, s.typing, inner))
 		rows--
 	}
 	if len(s.items) == 0 {
@@ -193,11 +193,10 @@ func (s *SideList) View() string {
 	return frame.Render(s.width, s.height, lines)
 }
 
-// filterLine shows the filter, with a cursor while it is typed.
-func (s *SideList) filterLine(width int) string {
-	text := s.filter
+// FilterLine shows the filter of a list, with a cursor while it is typed.
+func FilterLine(text string, typing bool, width int) string {
 	cursor := ""
-	if s.typing {
+	if typing {
 		cursor = "▏"
 	}
 	// The end of a long filter, where it is being typed.

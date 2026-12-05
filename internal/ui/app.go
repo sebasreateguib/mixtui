@@ -759,8 +759,9 @@ func (a App) View() string {
 		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
 	}))...)
 	brandText := encryptedLabel(brand, a.tick)
-	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, a.filteringSearches()}, func() []string {
-		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, a.filteringSearches()), a.width, bottomHeight)
+	filtering := a.filteringSearches() || a.filteringTracks()
+	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering}, func() []string {
+		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering), a.width, bottomHeight)
 	}))...)
 
 	switch a.popup {

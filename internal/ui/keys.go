@@ -19,6 +19,7 @@ var helpBindings = []panels.Binding{
 	{Key: "pgdn pgup", Text: "Move a page (also ctrl+d, ctrl+u)"},
 	{Key: "g G", Text: "First / last"},
 	{Key: "c", Text: "Go to the track that is playing"},
+	{Key: "f", Text: "Filter the tracks (in Tracks)"},
 	{},
 	{Text: "Playback"},
 	{Key: "space", Text: "Play / pause"},
@@ -74,6 +75,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if a.filteringSearches() {
 		return a.handleSearchFilterKey(msg)
 	}
+	if a.filteringTracks() {
+		return a.handleTrackFilterKey(msg)
+	}
 
 	switch key {
 	case "q", "Q":
@@ -94,8 +98,11 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "y":
 		return a.toggleYouTube()
 	case "f":
-		if a.yt.on && a.focus == ytSearches {
+		switch {
+		case a.yt.on && a.focus == ytSearches:
 			return a.filterSearches()
+		case !a.yt.on && a.focus == panelTracks:
+			a.filterTracks()
 		}
 		return nil
 	case "x":
@@ -118,6 +125,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if a.yt.on && a.focus == panelTracks {
 			return nil // the results stay: y goes back
 		}
+		if !a.yt.on && a.focus == panelTracks && a.tracks.Filtered() {
+			a.tracks.SetFilter("", false)
+			return nil
+		}
 		if a.focus >= sideLists || a.context.kind == kindSearch {
 			return a.focusPanel(a.activeSide)
 		}
@@ -134,6 +145,14 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		if a.tracks.SelectCurrent() {
 			return a.focusPanel(panelTracks)
+		}
+		if filter, _ := a.tracks.Filter(); filter != "" {
+			// The filter may leave it out: it goes if the list has it.
+			a.tracks.SetFilter("", false)
+			if a.tracks.SelectCurrent() {
+				return a.focusPanel(panelTracks)
+			}
+			a.tracks.SetFilter(filter, false)
 		}
 		a.setNotice("The current track is not in this list")
 		return nil
@@ -292,4 +311,44 @@ func (a *App) quit() tea.Cmd {
 		a.yt.video.Clear()
 	}
 	return tea.Quit
+}
+
+// filteringTracks reports whether a filter of the tracks is being typed.
+func (a *App) filteringTracks() bool {
+	_, typing := a.tracks.Filter()
+	return !a.yt.on && typing
+}
+
+// filterTracks starts typing a filter of the tracks, from the one there is.
+func (a *App) filterTracks() {
+	text, _ := a.tracks.Filter()
+	a.tracks.SetFilter(text, true)
+}
+
+// handleTrackFilterKey types the filter of the tracks. The arrows move through
+// the tracks that match, enter plays the selected one, in its place in the
+// whole list, and esc clears the filter.
+func (a *App) handleTrackFilterKey(msg tea.KeyMsg) tea.Cmd {
+	text, _ := a.tracks.Filter()
+	switch msg.Type {
+	case tea.KeyEsc:
+		a.tracks.SetFilter("", false)
+	case tea.KeyEnter:
+		a.tracks.SetFilter(text, false)
+		if a.tracks.Selected() == nil {
+			return nil
+		}
+		return a.open()
+	case tea.KeyBackspace:
+		if r := []rune(text); len(r) > 0 {
+			a.tracks.SetFilter(string(r[:len(r)-1]), true)
+		}
+	case tea.KeySpace:
+		a.tracks.SetFilter(text+" ", true)
+	case tea.KeyRunes:
+		a.tracks.SetFilter(text+string(msg.Runes), true)
+	case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown:
+		a.tracks.HandleKey(msg.String())
+	}
+	return nil
 }

@@ -257,3 +257,43 @@ func TestQuitAsksFirst(t *testing.T) {
 		}
 	}
 }
+
+// f in the tracks types a filter of the title, artist or album; a track
+// played from it plays in its place in the whole list.
+func TestFilterTheTracks(t *testing.T) {
+	a := send(t, filledApp(t), press("4"), press("f"))
+	for _, r := range "曲 🎵 12" {
+		if r == ' ' {
+			a = send(t, a, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
+		} else {
+			a = send(t, a, press(string(r)))
+		}
+	}
+	screen := checkScreen(t, a)
+	if a.tracks.Len() != 11 || a.tracks.Total() != 300 || !strings.Contains(screen, "/ 曲 🎵 12▏") || !strings.Contains(screen, "1 of 11") {
+		t.Fatalf("%d tracks listed:\n%s", a.tracks.Len(), screen)
+	}
+	a = send(t, a, press("q"))
+	if a.popup != popupNone || !strings.Contains(checkScreen(t, a), "No match") {
+		t.Fatal("q left the filter")
+	}
+	a = send(t, a, tea.KeyMsg{Type: tea.KeyBackspace}, press("down"), press("enter"))
+	if a.filteringTracks() || a.playbackTrackIndex != 121 || a.expected.Name != "日本語の曲 🎵 120 with a rather long name" {
+		t.Fatalf("typing %v, played #%d %q", a.filteringTracks(), a.playbackTrackIndex, a.expected.Name)
+	}
+
+	// The filter stays until esc, and the shortcuts work again.
+	if a = send(t, a, press("?")); a.popup != popupHelp || a.tracks.Len() != 11 {
+		t.Fatal("the filter did not stay, or ? did not open the help")
+	}
+	a = send(t, a, press("esc"), press("esc"))
+	if a.tracks.Filtered() || a.tracks.Len() != 300 || a.focus != panelTracks {
+		t.Fatalf("esc: filtered %v, %d tracks, focus %v", a.tracks.Filtered(), a.tracks.Len(), a.focus)
+	}
+
+	// Another list does not keep it.
+	a = send(t, a, press("f"), press("x"), press("enter"), press("1"), press("down"), press("enter"))
+	if a.tracks.Filtered() {
+		t.Fatal("the filter stayed on another list")
+	}
+}
