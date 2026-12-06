@@ -89,15 +89,17 @@ func TestResolveRejectsBadIDs(t *testing.T) {
 }
 
 func TestFFmpegArgs(t *testing.T) {
-	args := strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A"}, 30, 50), " ")
-	for _, part := range []string{"-ss 30.00 -i V", "-ss 30.00 -i A", "-map 0:v:0", "-map 1:a:0", "volume=0.250", "-f audiotoolbox"} {
+	args := strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A"}, 30, 50, 720), " ")
+	for _, part := range []string{"-ss 30.00 -i V", "-ss 30.00 -i A", "-map 0:v:0", "-map 1:a:0", "volume=0.250", "-f audiotoolbox",
+		"scale=1280:720:", "pad=1280:720:", "-re -readrate_catchup 1 -ss 30.00 -i V"} {
 		if !strings.Contains(args, part) {
 			t.Errorf("args lack %q:\n%s", part, args)
 		}
 	}
 
-	args = strings.Join(ffmpegArgs(Stream{Video: "AV"}, 0, 100), " ")
-	if strings.Contains(args, "-ss") || strings.Count(args, "-i AV") != 2 || !strings.Contains(args, "-map 0:v:0") || !strings.Contains(args, "-map 1:a:0") {
+	args = strings.Join(ffmpegArgs(Stream{Video: "AV"}, 0, 100, 360), " ")
+	if strings.Contains(args, "-ss") || strings.Count(args, "-i AV") != 2 || !strings.Contains(args, "-map 0:v:0") || !strings.Contains(args, "-map 1:a:0") ||
+		!strings.Contains(args, "scale=640:360:") {
 		t.Errorf("combined stream from the start, opened once per kind:\n%s", args)
 	}
 }
@@ -130,15 +132,15 @@ func TestLivePlayback(t *testing.T) {
 		t.Fatalf("Resolve: %v", err)
 	}
 
-	frames := make(chan struct{}, 1000)
+	frames := make(chan [2]int, 1000) // the size of each frame
 	p := NewPlayer(func(pix []byte, w, h int) {
 		if len(pix) != w*h*3 {
 			t.Errorf("frame of %d bytes for %dx%d", len(pix), w, h)
 		}
-		frames <- struct{}{}
+		frames <- [2]int{w, h}
 	})
 	p.SetVolume(0)
-	if err := p.Play(v, stream, 20); err != nil {
+	if err := p.Play(v, stream, 20, 720); err != nil {
 		t.Fatalf("Play: %v", err)
 	}
 	waitStarted(t, p)
@@ -147,6 +149,9 @@ func TestLivePlayback(t *testing.T) {
 	n := len(frames)
 	if n < 40 || n > 2*maxFrameRate+10 {
 		t.Errorf("%d frames in ~2 s, want 48 to %d", n, 2*maxFrameRate)
+	}
+	if size := <-frames; size != [2]int{1280, 720} {
+		t.Errorf("frames of %v at 720p", size)
 	}
 	if pos := p.Status().Position; pos < 21.5 || pos > 23 {
 		t.Errorf("position %.1f after 2 s from 20", pos)
@@ -159,11 +164,20 @@ func TestLivePlayback(t *testing.T) {
 		t.Errorf("paused: %+v then %+v", paused, s)
 	}
 
+	// A paused video takes a new quality when it resumes.
 	p.Seek(90)
+	p.SetQuality(540)
+	for len(frames) > 0 {
+		<-frames
+	}
 	p.TogglePause()
 	waitStarted(t, p)
 	if pos := p.Status().Position; pos < 90 || pos > 91 {
 		t.Errorf("position %.1f after seeking to 90", pos)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if size := <-frames; size != [2]int{960, 540} {
+		t.Errorf("frames of %v after changing to 540p", size)
 	}
 	p.Stop()
 	if s := p.Status(); s.Active() {
@@ -180,5 +194,29 @@ func waitStarted(t *testing.T, p *Player) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("no frame after 20 s")
+	}
+}
+
+func TestQuality(t *testing.T) {
+	for _, c := range []struct {
+		px   int
+		want Quality
+	}{{0, 360}, {300, 360}, {360, 360}, {361, 540}, {540, 540}, {600, 720}, {720, 720}, {2000, 720}} {
+		if got := QualityFor(c.px); got != c.want {
+			t.Errorf("QualityFor(%d) = %v, want %v", c.px, got, c.want)
+		}
+	}
+	if w, h := Quality(540).Size(); w != 960 || h != 540 {
+		t.Errorf("540p is %dx%d", w, h)
+	}
+	for _, q := range Qualities {
+		if got, ok := ParseQuality(q.String()); !ok || got != q {
+			t.Errorf("ParseQuality(%q) = %v, %v", q.String(), got, ok)
+		}
+	}
+	for _, s := range []string{"", "480p", "720", "p", "auto"} {
+		if _, ok := ParseQuality(s); ok {
+			t.Errorf("ParseQuality(%q) accepted", s)
+		}
 	}
 }

@@ -192,6 +192,9 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 	if !panels.IsVisualizerStyle(cfg.VisualizerStyle) {
 		cfg.VisualizerStyle = string(panels.VisualizerCava)
 	}
+	if _, ok := youtube.ParseQuality(cfg.VideoQuality); !ok {
+		cfg.VideoQuality = "" // automatic
+	}
 	app := App{
 		sides: [sideLists]panels.SideList{
 			panels.NewSideList("1", "Playlists"),

@@ -13,13 +13,8 @@ import (
 	"time"
 )
 
-// Frames are always this size: the terminal scales them to the cells they are
-// placed on. Other aspect ratios get black bars.
 const (
-	FrameWidth   = 640
-	FrameHeight  = 360
 	maxFrameRate = 30 // videos with more frames per second are played at this rate
-	frameBytes   = FrameWidth * FrameHeight * 3
 
 	// A stream URL is refused with 403 for its first seconds: opening it is
 	// tried again this many times, this far apart.
@@ -43,6 +38,7 @@ type Status struct {
 	State    State
 	Position float64 // seconds
 	Volume   int     // 0-100
+	Quality  Quality
 }
 
 // Active reports whether a video is loaded, playing or not.
@@ -79,6 +75,7 @@ type Player struct {
 	offset    float64   // position when the process started, or the paused one
 	startedAt time.Time // when the process showed its first frame
 	volume    int
+	quality   Quality // of the frames of the next process
 	proc      *process
 	gen       int // grows with every process, so that a late retry is ignored
 	retries   int // of the current start
@@ -88,7 +85,7 @@ type Player struct {
 // goroutine, with a buffer that is reused for the next frame: it must copy
 // what it keeps.
 func NewPlayer(onFrame func(pix []byte, w, h int)) *Player {
-	return &Player{onFrame: onFrame, events: make(chan Event, 8), volume: 80}
+	return &Player{onFrame: onFrame, events: make(chan Event, 8), volume: 80, quality: Qualities[0]}
 }
 
 // Events delivers what happens to the playback by itself.
@@ -98,7 +95,7 @@ func (p *Player) Events() <-chan Event { return p.events }
 func (p *Player) Status() Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume}
+	return Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume, Quality: p.quality}
 }
 
 func (p *Player) position() float64 {
@@ -112,23 +109,23 @@ func (p *Player) position() float64 {
 	return pos
 }
 
-// Play starts a video from the given position.
-func (p *Player) Play(v Video, s Stream, from float64) error {
-	return p.play(v, s, from, 0)
+// Play starts a video from the given position, at quality q.
+func (p *Player) Play(v Video, s Stream, from float64, q Quality) error {
+	return p.play(v, s, from, q, 0)
 }
 
 // PlayKnown is Play for a stream that played before, kept in a Cache. A 403
 // is not tried again: the URL stopped working, rather than not working yet,
 // and resolving it again is faster than waiting.
-func (p *Player) PlayKnown(v Video, s Stream, from float64) error {
-	return p.play(v, s, from, maxRetries)
+func (p *Player) PlayKnown(v Video, s Stream, from float64, q Quality) error {
+	return p.play(v, s, from, q, maxRetries)
 }
 
-func (p *Player) play(v Video, s Stream, from float64, retries int) error {
+func (p *Player) play(v Video, s Stream, from float64, q Quality, retries int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.kill()
-	p.video, p.stream, p.offset = v, s, from
+	p.video, p.stream, p.offset, p.quality = v, s, from, q
 	p.retries = retries
 	return p.start()
 }
@@ -182,9 +179,28 @@ func (p *Player) SetVolume(volume int) {
 	}
 }
 
+// SetQuality changes the size of the frames. A video that plays starts again
+// from where it is, a paused one when it resumes.
+func (p *Player) SetQuality(q Quality) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if q == p.quality {
+		return
+	}
+	p.quality = q
+	if p.state != Playing && p.state != Loading {
+		return
+	}
+	p.offset = p.position()
+	p.kill()
+	if err := p.start(); err != nil {
+		p.send(Event{Kind: Failed, Err: err})
+	}
+}
+
 // start runs ffmpeg from p.offset. It is called with p.mu held.
 func (p *Player) start() error {
-	proc, err := startProcess(p.stream, p.offset, p.volume)
+	proc, err := startProcess(p.stream, p.offset, p.volume, p.quality)
 	if err != nil {
 		p.state = Stopped
 		return err
@@ -221,7 +237,7 @@ func (p *Player) read(proc *process) {
 	frames := make(chan frame, pacedFrames)
 	free := make(chan []byte, pacedFrames+2) // one being read, one being shown
 	for range cap(free) {
-		free <- make([]byte, frameBytes)
+		free <- make([]byte, proc.frameBytes())
 	}
 	shown := make(chan struct{})
 	go p.show(proc, frames, free, shown)
@@ -283,10 +299,11 @@ func (p *Player) read(proc *process) {
 func (p *Player) show(proc *process, frames <-chan frame, free chan<- []byte, shown chan<- struct{}) {
 	defer close(shown)
 	var pc pacer
+	w, h := proc.quality.Size()
 	for f := range frames {
 		time.Sleep(time.Until(pc.due(f.arrived)))
 		if !proc.killed.Load() {
-			p.onFrame(f.pix, FrameWidth, FrameHeight)
+			p.onFrame(f.pix, w, h)
 		}
 		free <- f.pix
 	}
@@ -301,15 +318,21 @@ func (p *Player) send(e Event) {
 
 // process is one run of ffmpeg.
 type process struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr *tailBuffer
-	killed atomic.Bool
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	stderr  *tailBuffer
+	killed  atomic.Bool
+	quality Quality
 }
 
-func startProcess(s Stream, from float64, volume int) (*process, error) {
-	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume)...)
+func (pr *process) frameBytes() int {
+	w, h := pr.quality.Size()
+	return w * h * 3
+}
+
+func startProcess(s Stream, from float64, volume int, q Quality) (*process, error) {
+	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume, q)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -326,20 +349,26 @@ func startProcess(s Stream, from float64, volume int) (*process, error) {
 		}
 		return nil, err
 	}
-	return &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}, nil
+	return &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, quality: q}, nil
 }
 
 // ffmpegArgs reads the streams at their real speed, so that the frames arrive
 // in time with the audio, which goes to the default output device.
 //
+// When opening a stream takes a while, ffmpeg reads it 5% faster until it
+// catches up (-readrate_catchup), which would make the picture run ahead of
+// the sound for the next 20 seconds: the sound plays at its own speed from
+// its first sample. It reads at the real speed from the first frame instead,
+// which is also when Status starts counting.
+//
 // A combined stream is opened twice, once for the picture and once for the
 // sound. Its file stores about half a second of one, then of the other, and
 // an input is read in that order: from a single input, the frames would come
 // in bursts, most of them dropped (see artwork.Video.Frame).
-func ffmpegArgs(s Stream, from float64, volume int) []string {
+func ffmpegArgs(s Stream, from float64, volume int, q Quality) []string {
 	args := []string{"-hide_banner", "-loglevel", "error"}
 	input := func(url string) {
-		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-re")
+		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-re", "-readrate_catchup", "1")
 		if from > 0 {
 			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 2, 64))
 		}
@@ -351,10 +380,11 @@ func ffmpegArgs(s Stream, from float64, volume int) []string {
 	} else {
 		input(s.Video)
 	}
-	// The frames keep the rate of the video, so that they come evenly: they
-	// are shown as they come, and 24 out of 30 would leave a gap every five.
+	// The frames keep the rate of the video, so that they come evenly: 24
+	// out of 30 would leave a gap every five.
+	w, h := q.Size()
 	scale := fmt.Sprintf("fps='min(source_fps,%d)',scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
-		maxFrameRate, FrameWidth, FrameHeight)
+		maxFrameRate, w, h)
 	return append(args,
 		"-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
 		"-map", "1:a:0", "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",

@@ -26,10 +26,12 @@ import (
 // to YouTube made by yt-dlp, which takes a few seconds whatever the size.
 const SearchLimit = 25
 
-// streamFormat prefers H.264 up to 480p, cheap to decode and already more
-// than the terminal shows, and the AAC audio. Videos with no separate streams
-// fall back to a combined one.
-const streamFormat = "bv*[height<=480][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/b"
+// streamFormat prefers H.264 up to 720p, the highest Quality, cheap to
+// decode, at 30 fps at most, which is all a video plays at, and the AAC
+// audio. It asks for a stream of picture only (bv, not bv*): YouTube also
+// has a combined one at 360p, which would be taken instead. Videos with no
+// separate streams fall back to a combined one.
+const streamFormat = "bv[height<=720][fps<=30][vcodec^=avc1]+ba[ext=m4a]/bv[height<=720][vcodec^=avc1]+ba[ext=m4a]/bv[height<=720]+ba/b[height<=720]/b"
 
 // Video is a search result.
 type Video struct {

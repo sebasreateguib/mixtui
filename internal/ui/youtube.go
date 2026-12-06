@@ -324,7 +324,8 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 			r := youtube.Resolved{Stream: msg.stream, Stats: v.Stats, Expires: msg.stream.Expiry()}
 			a.yt.resolved.Put(v.ID, r, time.Now())
 		}
-		if err = play(v, msg.stream, 0); err == nil {
+		q, _ := a.videoQuality()
+		if err = play(v, msg.stream, 0, q); err == nil {
 			return tea.Batch(a.rememberVideo(v), a.refreshYouTube())
 		}
 	}
@@ -488,6 +489,41 @@ func (a App) videoArea() (panelH, cols, rows int) {
 	return rows + chrome, cols, rows
 }
 
+// videoQuality returns the quality videos play at, and whether it is chosen
+// from the size of the picture: the lowest that has as many pixels as it.
+func (a App) videoQuality() (q youtube.Quality, auto bool) {
+	if q, ok := youtube.ParseQuality(a.config.VideoQuality); ok {
+		return q, false
+	}
+	_, _, rows := a.videoArea()
+	_, cellH := artwork.CellSize()
+	return youtube.QualityFor(rows * cellH), true
+}
+
+// cycleVideoQuality goes to the next quality, the automatic one after the
+// highest. The video that plays changes at once, from where it is.
+func (a *App) cycleVideoQuality() tea.Cmd {
+	next := youtube.Qualities[0].String()
+	if q, ok := youtube.ParseQuality(a.config.VideoQuality); ok {
+		next = ""
+		if i := slices.Index(youtube.Qualities, q); i+1 < len(youtube.Qualities) {
+			next = youtube.Qualities[i+1].String()
+		}
+	}
+	a.config.VideoQuality = next
+	q, auto := a.videoQuality()
+	a.yt.player.SetQuality(q)
+	a.setNotice("Video quality: " + qualityLabel(q, auto))
+	return a.saveConfig()
+}
+
+func qualityLabel(q youtube.Quality, auto bool) string {
+	if auto {
+		return q.String() + " (auto)"
+	}
+	return q.String()
+}
+
 // placeVideo tells the video where it is on the screen, and hides it behind
 // popups and when the panel is not there.
 func (a *App) placeVideo() {
@@ -505,6 +541,9 @@ func (a App) videoPanel(height, cols, rows int) []string {
 		Title:   np.Track.Name,
 		Channel: np.Track.Artist,
 		Faded:   a.popup != popupNone,
+	}
+	if a.ytActive() {
+		view.Quality = qualityLabel(a.yt.status.Quality, a.config.VideoQuality == "")
 	}
 	switch {
 	case !a.ytActive():

@@ -36,6 +36,7 @@ var helpBindings = []panels.Binding{
 	{Key: "1 2 3", Text: "Searches, channels of the results, history"},
 	{Key: "f", Text: "Filter the searches (in Searches)"},
 	{Key: "x", Text: "Stop the video"},
+	{Key: "o", Text: "Video quality: auto, 360p, 540p, 720p"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
 	{},
 	{Text: "Other"},
@@ -201,6 +202,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.refresh()
 	case "v", "V", "shift+v":
 		return a.cycleVisualizer()
+	case "o":
+		if a.yt.on {
+			return a.cycleVideoQuality()
+		}
 	}
 
 	switch a.focus {

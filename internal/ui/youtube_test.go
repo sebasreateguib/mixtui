@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sebasreateguib/applemusictui/internal/config"
 	"github.com/sebasreateguib/applemusictui/internal/models"
 	"github.com/sebasreateguib/applemusictui/internal/youtube"
 )
@@ -408,5 +409,41 @@ func TestVideoStreamsAreKept(t *testing.T) {
 	a = send(t, a, ytEventMsg(youtube.Event{Kind: youtube.Failed, Err: errors.New("403 Forbidden")}))
 	if !strings.Contains(a.notice, "403") {
 		t.Fatal("a fresh stream that fails was tried again instead of showing the error")
+	}
+}
+
+// o goes through the qualities of the videos, then back to the automatic one,
+// in YouTube only.
+func TestVideoQualityCycles(t *testing.T) {
+	a := newTestApp(t)
+	a = send(t, a, press("o"))
+	if a.config.VideoQuality != "" {
+		t.Fatalf("o outside YouTube selected %q", a.config.VideoQuality)
+	}
+
+	a = send(t, a, press("y"))
+	for _, want := range []string{"360p", "540p", "720p", ""} {
+		a = send(t, a, press("o"))
+		if a.config.VideoQuality != want {
+			t.Fatalf("o selected %q, want %q", a.config.VideoQuality, want)
+		}
+		label := want
+		if want == "" {
+			label = "(auto)"
+		}
+		if !strings.Contains(a.notice, "Video quality: ") || !strings.Contains(a.notice, label) {
+			t.Fatalf("notice %q after selecting %q", a.notice, want)
+		}
+	}
+	if q, auto := a.videoQuality(); !auto || q != 360 {
+		t.Fatalf("automatic quality without a cell size: %v, %v", q, auto)
+	}
+}
+
+func TestUnknownVideoQualityIsAutomatic(t *testing.T) {
+	a := NewApp(0, 0, config.Config{VideoQuality: "4k"}, config.History{}, false, false)
+	defer a.Close()
+	if a.config.VideoQuality != "" {
+		t.Fatalf("quality %q kept", a.config.VideoQuality)
 	}
 }

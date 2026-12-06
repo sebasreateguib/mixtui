@@ -16,6 +16,10 @@ type Config struct {
 	// VisualizerStyle is the selected audio visualizer renderer.
 	VisualizerStyle string `json:"visualizer_style,omitempty"`
 
+	// VideoQuality is the quality YouTube videos play at, such as "720p",
+	// or empty to choose it from the size of the video panel.
+	VideoQuality string `json:"video_quality,omitempty"`
+
 	// Playing is the last track the player started, and the list it is from.
 	// Music does not go on with that list by itself, so after a restart the
 	// player takes over again if the track is still playing.

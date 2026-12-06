@@ -17,6 +17,7 @@ const ScreenBorder = 1
 type VideoView struct {
 	Title, Channel string
 	Message        string // shown instead of the picture
+	Quality        string // shown in the title, such as "720p"
 
 	// The picture takes Cols x Rows cells, inside its frame. ImageID is its
 	// image in the terminal, 0 while there is none: Message is then shown
@@ -30,6 +31,9 @@ type VideoView struct {
 func (v VideoView) Render(width, height int) string {
 	inner := width - 2
 	frame := Frame{Title: "Video", Faded: v.Faded}
+	if v.Quality != "" {
+		frame.Title += " · " + v.Quality
+	}
 	if v.Title != "" {
 		footer := v.Title
 		if v.Channel != "" {
