@@ -10,7 +10,7 @@
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
 
-A terminal-based Apple Music player for macOS, built with Go. Browse your library and control playback from the command line, with a panel layout, real album art and a visualizer that follows the actual sound.
+A terminal player for macOS, built with Go, with two modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, and **YouTube**, to search and watch videos right in the terminal. Press `y` to switch between them.
 
 ![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat&logo=go)
 ![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey?style=flat&logo=apple)
@@ -27,35 +27,70 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 ## Features
 
+### Apple Music mode
+
 **Library**
 
 - **Panel layout** — Playlists, Artists, Albums, Tracks and Up Next on one screen, with a live preview of whatever is selected
 - **Full library browsing** — every song, playlist, artist and album, without paging
 - **Search** — find songs by title, artist or album (up to 30 results)
+- **Filter** — narrow the tracks shown by title, artist or album (`f` in Tracks)
 
 **Playback**
 
 - **Plays the whole list** — the player starts each track of the list you chose, so Music does not switch to Autoplay after the first one
 - **Up Next** — the next 30 tracks of the list you are playing, and up to 30 that came before; press `Enter` on any of them to jump there
 - **Picks up where it left off** — if you close the player and open it again while its track is still playing, it goes on with the same list
-- **Seek with the mouse** — click or drag the progress bar to restart the song or jump to any moment
 - **Shuffle & repeat** — a shuffle order of its own, so Up Next shows what really comes next; repeat off / all / one
-- **Volume control** — in steps of 5 %
+- **Light on the CPU** — a single AppleScript process answers every poll, and panels are only rebuilt when something in them changes
 
 **Looks**
 
 - **Now Playing** — cover, title, artist, album and an audio format badge
 - **Album art** — drawn with Unicode blocks in any terminal, or as the real cover in Ghostty and Kitty (press `i`; the choice is remembered)
-- **Visualizer** — bars driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps
-- **Light on the CPU** — a single AppleScript process answers every poll, and panels are only rebuilt when something in them changes
-- **Adapts to the terminal** — from 60×16 cells up
+- **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in seven styles (press `v`; the choice is remembered):
 
-**YouTube**
+  | Style | Look |
+  |-------|------|
+  | Cava | Classic spectrum bars |
+  | BarGraph | Wide bars in a sunset gradient, with the frequency under each |
+  | HeadUnit | A car-stereo spectrum mirrored around a center line |
+  | AnalogVu | Two needle meters over a dB scale, with a red zone |
+  | Winamp | The pixel spectrum of old, with floating peak caps |
+  | Outrun | A synthwave scene: a striped sun that reacts to the bass, a neon mountain ridge and a scrolling grid |
+  | RackEq | A rack equalizer of LED segments |
 
-- **Search and play YouTube** — press `y`, then `/` to search; no account or API key
+- **Full screen visualizer** — press `z` and it grows from its panel to the whole window, and back
+
+### YouTube mode
+
+**Search and browse**
+
+- **Search YouTube** — press `y`, then `/`; no account or API key
+- **Results with details** — duration, views and a ✓ for verified channels
+- **Searches, Channels and History** — your past searches (with a filter, `f`), the channels of the results to narrow them down, and the videos you played; kept between runs
+
+**Watching**
+
 - **The video inside the terminal** — in Ghostty and Kitty; other terminals play the audio only
+- **Up to 720p** — chosen from the size of the panel, or set with `o`: auto, 360p, 540p, 720p (remembered)
+- **Smooth playback** — up to 30 fps, each frame shown on a steady clock
+- **Full screen video** — press `z` and the video grows to the whole window, and back
+- **Plays the rest of the list** — the results after the video play next, and Up Next shows them
+
+**Playback and info**
+
 - **Same controls** — pause, next/previous, volume and the progress bar act on the video while one is loaded
-- **Thumbnail as artwork** — Now Playing shows the video's thumbnail, cropped square like an album cover
+- **Most replayed parts** — the progress bar shows the video's heatmap, where it has one
+- **Now Playing** — the thumbnail, cropped square like an album cover, with the channel, subscribers, views, likes and upload date
+- **Quick to start again** — the streams of the latest videos are kept while they work, so playing one again starts at once
+- **Works with Bluetooth headphones** — the sound keeps playing on AirPods after a pause, a seek or a change of quality
+
+### Both modes
+
+- **Seek with the mouse** — click or drag the progress bar to restart or jump to any moment
+- **Volume control** — in steps of 5 %
+- **Adapts to the terminal** — from 60×16 cells up
 
 <br/>
 
@@ -160,6 +195,8 @@ Press `?` in the player to see them all.
 |-----|--------|
 | `/` | Search the library |
 | `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
+| `v` | Next visualizer style |
+| `z` / `Esc` | Visualizer full screen / back |
 | `R` | Refresh the library |
 | `y` | Show YouTube / back to Apple Music |
 | `?` | Help |
@@ -171,7 +208,11 @@ Press `?` in the player to see them all.
 |-----|--------|
 | `/` | Search YouTube |
 | `Enter` | Play the video, then the results after it |
+| `1` `2` `3` | Searches / Channels / History |
+| `f` | Filter the searches (in Searches) |
 | `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a video is loaded |
+| `o` | Video quality: auto / 360p / 540p / 720p |
+| `z` / `Esc` | Video full screen / back |
 | `x` | Stop the video |
 
 Starting a video pauses Music, and playing a track from the library stops the video.
@@ -221,8 +262,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 ├── main.go                  # Entry point
 ├── splash.go                # Logo at startup, opens Music
 ├── assets/
-│   ├── am-ascii.txt         # Apple ASCII art
-│   └── demo.gif
+│   └── am-ascii.txt         # Apple ASCII art
 └── internal/
     ├── applescript/         # macOS AppleScript bridge (playback, library queries)
     ├── artwork/             # Real album art and video frames (Kitty graphics protocol)
