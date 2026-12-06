@@ -16,10 +16,15 @@ A terminal-based Apple Music player for macOS, built with Go. Browse your librar
 ![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey?style=flat&logo=apple)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=flat)
 
-<div align="center">
-  <img src="assets/demo.gif" width=800 />
-  <br/>
-</div>
+## Demo
+
+**Apple Music**
+
+https://github.com/user-attachments/assets/faeb943b-071d-4074-ba7d-fe19c7c135f8
+
+**YouTube mode**
+
+https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 ## Features
 
