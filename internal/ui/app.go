@@ -449,11 +449,20 @@ func (a App) visRect() rect {
 	if !a.visAnim.active {
 		return to
 	}
-	t := 1 - a.visAnim.p
-	e := 1 - t*t*t // ease out: fast at first, settling at the end
+	return mixRect(a.visAnim.from, to, easeOut(a.visAnim.p))
+}
+
+// easeOut turns the progress of a transition into how far it has gone: fast
+// at first, settling at the end.
+func easeOut(p float64) float64 {
+	t := 1 - p
+	return 1 - t*t*t
+}
+
+// mixRect returns the rect e of the way from from to to.
+func mixRect(from, to rect, e float64) rect {
 	mix := func(from, to int) int { return from + int(math.Round(float64(to-from)*e)) }
-	f := a.visAnim.from
-	return rect{mix(f.x, to.x), mix(f.y, to.y), mix(f.w, to.w), mix(f.h, to.h)}
+	return rect{mix(from.x, to.x), mix(from.y, to.y), mix(from.w, to.w), mix(from.h, to.h)}
 }
 
 // resizeVisualizer asks cava for as many bars as the visualizer shows.
@@ -689,6 +698,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case visAnimMsg:
 		cmds = append(cmds, a.stepVisAnim())
 
+	case videoAnimMsg:
+		cmds = append(cmds, a.stepVideoAnim())
+
 	case tickMsg:
 		a.tick++
 		if a.tick >= a.noticeUntil {
@@ -870,12 +882,20 @@ func (a App) View() string {
 
 	var lines []string
 	full := a.fullVisualizer() && !a.visAnim.active
-	if full {
+	switch {
+	case full:
 		vis := panels.RenderVisualizerPanel(a.width, a.layout.bodyH, a.visLevels, a.visualizerNotice(),
 			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, true)
 		lines = a.fade(strings.Split(vis, "\n"))
-	} else {
+	case a.fullVideo() && !a.yt.anim.active:
+		full = true
+		box, pic := a.videoTarget()
+		lines = a.fade(a.videoBoxLines(box, pic))
+	default:
 		lines = joinColumns(a.columns()...)
+	}
+	if box, pic := a.videoRect(); a.yt.anim.active && box.w > 0 && box.h > 0 {
+		lines = panels.Place(lines, a.fade(a.videoBoxLines(box, pic)), box.x, box.y, a.width)
 	}
 	if r := a.visRect(); a.visAnim.active && r.w >= 4 && r.h >= 2 {
 		vis := panels.RenderVisualizerPanel(r.w, r.h, a.visLevels, a.visualizerNotice(),

@@ -447,3 +447,94 @@ func TestUnknownVideoQualityIsAutomatic(t *testing.T) {
 		t.Fatalf("quality %q kept", a.config.VideoQuality)
 	}
 }
+
+// z shows the video over the whole body while one is loaded, keeping 16:9,
+// and z or esc goes back. The panels come back when the video stops.
+func TestFullVideo(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	a.cellRatio = 2
+	a = send(t, a, press("z"))
+	if a.yt.full || a.notice != "Play a video first" {
+		t.Fatalf("z without a video: full %v, notice %q", a.yt.full, a.notice)
+	}
+
+	a = send(t, a, press("/"), press("l"), press("o"), press("f"), press("i"), press("enter"))
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "lofi", videos: []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video", Channel: "Chan", Duration: 200},
+	}})
+	a = send(t, a, press("enter"))
+	panelBox, _ := a.videoTarget()
+	a = send(t, a, press("z"))
+	if !a.fullVideo() || !a.yt.anim.active {
+		t.Fatal("z did not start growing the video")
+	}
+
+	// Halfway, the box is between the panel and the body, and the picture
+	// in it keeps 16:9.
+	a.yt.anim.start = time.Now().Add(-visAnimDuration / 2)
+	a = send(t, a, videoAnimMsg(time.Now()))
+	box, pic := a.videoRect()
+	if box.w <= panelBox.w || box.w >= a.width || box.h <= panelBox.h || box.h >= a.layout.bodyH {
+		t.Fatalf("box halfway %+v, from %+v to %dx%d", box, panelBox, a.width, a.layout.bodyH)
+	}
+	if pic.x < box.x || pic.y < box.y || pic.x+pic.w > box.x+box.w || pic.y+pic.h > box.y+box.h {
+		t.Fatalf("picture %+v out of the box %+v", pic, box)
+	}
+	if aspect := float64(pic.w) / (float64(pic.h) * a.cellRatio); math.Abs(aspect-16.0/9) > 0.15 {
+		t.Fatalf("picture halfway %dx%d cells is %.2f:1", pic.w, pic.h, aspect)
+	}
+	checkScreen(t, a)
+	a = finishVideoAnim(t, a)
+	screen := checkScreen(t, a)
+	if strings.Contains(screen, "Searches") || strings.Contains(screen, "Up Next") || !strings.Contains(screen, "needs Ghostty") {
+		t.Fatalf("full screen video shows the panels:\n%s", screen)
+	}
+	panelH, cols, rows := a.videoArea()
+	if panelH != a.layout.bodyH || cols > a.width || rows > a.layout.bodyH {
+		t.Fatalf("picture of %dx%d in a body of %dx%d", cols, rows, a.width, a.layout.bodyH)
+	}
+	if aspect := float64(cols) / (float64(rows) * a.cellRatio); math.Abs(aspect-16.0/9) > 0.1 {
+		t.Fatalf("%dx%d cells is %.2f:1", cols, rows, aspect)
+	}
+
+	for _, back := range []string{"esc", "z"} {
+		a = finishVideoAnim(t, send(t, a, press(back)))
+		if a.fullVideo() || !strings.Contains(checkScreen(t, a), "Searches") {
+			t.Fatalf("%s did not bring the panels back", back)
+		}
+		if box, _ := a.videoRect(); box != panelBox {
+			t.Fatalf("%s took the video to %+v, not back to its panel %+v", back, box, panelBox)
+		}
+		a = finishVideoAnim(t, send(t, a, press("z")))
+	}
+
+	// Turned around halfway, it shrinks back from where it was.
+	a = send(t, a, press("z"))
+	a.yt.anim.start = time.Now().Add(-visAnimDuration / 2)
+	a = send(t, a, videoAnimMsg(time.Now()))
+	halfway, _ := a.videoRect()
+	a = send(t, a, press("z"))
+	if !a.fullVideo() || a.yt.anim.from != halfway {
+		t.Fatalf("turned around from %+v, was at %+v", a.yt.anim.from, halfway)
+	}
+	a = finishVideoAnim(t, a)
+
+	a = send(t, a, press("x"))
+	if a.yt.full || !strings.Contains(checkScreen(t, a), "Searches") {
+		t.Fatal("the video stopped, and the body stayed full screen")
+	}
+}
+
+// finishVideoAnim ends the transition of the video, as its last step does.
+func finishVideoAnim(t *testing.T, a App) App {
+	t.Helper()
+	if !a.yt.anim.active {
+		t.Fatal("the video is not moving")
+	}
+	a.yt.anim.start = time.Now().Add(-time.Second)
+	a = send(t, a, videoAnimMsg(time.Now()))
+	if a.yt.anim.active {
+		t.Fatal("the transition did not end")
+	}
+	return a
+}

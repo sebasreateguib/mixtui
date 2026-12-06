@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -13,6 +14,7 @@ import (
 	"github.com/sebasreateguib/applemusictui/internal/config"
 	"github.com/sebasreateguib/applemusictui/internal/models"
 	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
+	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
 	"github.com/sebasreateguib/applemusictui/internal/youtube"
 )
 
@@ -37,6 +39,8 @@ const (
 // paused when a video starts, and a video is stopped when a track starts.
 type ytState struct {
 	on    bool
+	full  bool             // the video takes the whole body, while one is loaded
+	anim  videoTransition  // the video growing to the body, or shrinking back
 	list  panels.TrackList // search results
 	sides [sideLists]panels.SideList
 
@@ -179,6 +183,8 @@ func (a *App) syncNowPlayingPanel() {
 // toggleYouTube shows or hides YouTube. Hiding it does not stop the video.
 func (a *App) toggleYouTube() tea.Cmd {
 	a.yt.on = !a.yt.on
+	a.yt.full = false
+	a.yt.anim = videoTransition{}
 	if a.yt.on {
 		if err := youtube.Check(); err != nil && len(a.yt.results) == 0 {
 			a.yt.list.SetTracks(kindYouTube, "", nil, err.Error())
@@ -382,6 +388,11 @@ func (a *App) stopYouTube() tea.Cmd {
 func (a *App) refreshYouTube() tea.Cmd {
 	wasActive := a.ytActive()
 	a.yt.status = a.yt.player.Status()
+	if a.yt.full && !a.ytActive() {
+		a.yt.full = false // the video ended: the panels come back
+		a.yt.anim = videoTransition{}
+		a.relayout()
+	}
 	a.markCurrentVideo()
 	a.syncNowPlayingPanel()
 	if wasActive != a.ytActive() || a.ytActive() {
@@ -474,6 +485,10 @@ func (a *App) playSelectedVideo() tea.Cmd {
 // sides.
 func (a App) videoArea() (panelH, cols, rows int) {
 	l := a.layout
+	if a.fullVideo() && !a.yt.anim.active {
+		cols, rows = a.fullPicture()
+		return l.bodyH, cols, rows
+	}
 	if !a.yt.on || a.queueInMain() || l.tooSmall() {
 		return 0, 0, 0
 	}
@@ -524,14 +539,164 @@ func qualityLabel(q youtube.Quality, auto bool) string {
 	return q.String()
 }
 
+// fullPicture returns the size of the picture over the whole body: as tall
+// as the body, or as wide as the window, in 16:9.
+func (a App) fullPicture() (cols, rows int) {
+	rows = a.layout.bodyH
+	cols = int(math.Round(float64(rows) * 16 / 9 * a.cellRatio))
+	if cols > a.width {
+		cols = a.width
+		rows = int(math.Round(float64(cols) * 9 / 16 / a.cellRatio))
+	}
+	return cols, rows
+}
+
+// toggleFullVideo shows the video in place of the panels, or back. With
+// animate, it grows from its panel to the whole body, or shrinks back, as the
+// visualizer does.
+func (a *App) toggleFullVideo(animate bool) tea.Cmd {
+	if !a.yt.full && !a.ytActive() {
+		a.setNotice("Play a video first")
+		return nil
+	}
+	box, pic := a.videoRect()
+	running := a.yt.anim.active
+	a.yt.full = !a.yt.full
+	if !animate || a.layout.tooSmall() {
+		a.yt.anim = videoTransition{}
+		a.relayout()
+		a.raiseVideoQuality()
+		return nil
+	}
+	// Turned around halfway: it goes back from where it is.
+	a.yt.anim = videoTransition{active: true, from: box, fromPic: pic, start: time.Now()}
+	a.relayout()
+	if running {
+		return nil // its frames are already coming
+	}
+	return videoAnimCmd()
+}
+
+// raiseVideoQuality takes a video at the automatic quality up to the one the
+// whole body needs, from where it is. It does not go down on the way back,
+// which would stop the video again.
+func (a *App) raiseVideoQuality() {
+	if q, auto := a.videoQuality(); a.fullVideo() && auto && a.yt.status.Active() && q > a.yt.status.Quality {
+		a.yt.player.SetQuality(q)
+	}
+}
+
+// videoTransition is the video growing to the whole body, or shrinking back
+// to its panel: a box that covers the panels, with the picture in it.
+type videoTransition struct {
+	active        bool
+	from, fromPic rect // the box and the picture when it started
+	start         time.Time
+	p             float64 // progress, 0 to 1
+}
+
+type videoAnimMsg time.Time
+
+func videoAnimCmd() tea.Cmd {
+	return tea.Tick(time.Second/60, func(t time.Time) tea.Msg { return videoAnimMsg(t) })
+}
+
+// stepVideoAnim moves the transition to the current time.
+func (a *App) stepVideoAnim() tea.Cmd {
+	if !a.yt.anim.active {
+		return nil
+	}
+	a.yt.anim.p = min(1, float64(time.Since(a.yt.anim.start))/float64(visAnimDuration))
+	if a.yt.anim.p >= 1 {
+		a.yt.anim = videoTransition{}
+		a.relayout() // the results take the rest of the column, or none of it
+		a.raiseVideoQuality()
+		return nil
+	}
+	a.placeVideo()
+	return videoAnimCmd()
+}
+
+// videoTarget is where the video goes: the box it is drawn in, and the
+// picture in it. Over the body, the picture is centered without frames; in
+// its panel, it is where VideoView draws it.
+func (a App) videoTarget() (box, pic rect) {
+	l := a.layout
+	if a.yt.full {
+		cols, rows := a.fullPicture()
+		return rect{0, 0, a.width, l.bodyH}, rect{(a.width - cols) / 2, (l.bodyH - rows) / 2, cols, rows}
+	}
+	panelH, cols, rows := a.videoArea()
+	if panelH == 0 {
+		return rect{l.leftW, 0, l.mainW, 0}, rect{l.leftW, 0, 0, 0}
+	}
+	screenW, screenH := cols+2*panels.ScreenBorder, rows+2*panels.ScreenBorder
+	x := l.leftW + 1 + (l.mainW-2-screenW)/2 + panels.ScreenBorder
+	y := 1 + (panelH-2-screenH)/2 + panels.ScreenBorder
+	return rect{l.leftW, 0, l.mainW, panelH}, rect{x, y, cols, rows}
+}
+
+// videoRect is where the box and the picture are drawn now. The picture
+// stays inside the box.
+func (a App) videoRect() (box, pic rect) {
+	box, pic = a.videoTarget()
+	if !a.yt.anim.active {
+		return box, pic
+	}
+	e := easeOut(a.yt.anim.p)
+	box = mixRect(a.yt.anim.from, box, e)
+	pic = mixRect(a.yt.anim.fromPic, pic, e)
+	pic.x, pic.y = max(pic.x, box.x), max(pic.y, box.y)
+	pic.w = max(0, min(pic.w, box.x+box.w-pic.x))
+	pic.h = max(0, min(pic.h, box.y+box.h-pic.y))
+	return box, pic
+}
+
+// fullVideo reports whether the video takes the whole body, or is growing
+// to it.
+func (a App) fullVideo() bool {
+	return a.yt.full && a.yt.on && a.ytActive() && !a.layout.tooSmall()
+}
+
+// videoBoxLines renders the box of the video, with the picture at pic, or a
+// message in the middle.
+func (a App) videoBoxLines(box, pic rect) []string {
+	np := a.ytNowPlaying()
+	lines := make([]string, box.h)
+	text := ""
+	switch {
+	case a.yt.video == nil:
+		text = "Playing the audio - the picture needs Ghostty or Kitty"
+	case np.State == models.StateLoading:
+		text = "Loading…"
+	case a.popup != popupNone || pic.w <= 0 || pic.h <= 0:
+		// The picture is hidden behind popups.
+	default:
+		pad := strings.Repeat(" ", pic.x-box.x)
+		for i, l := range strings.Split(artwork.Cells(a.yt.video.ID(), pic.w, pic.h), "\n") {
+			lines[pic.y-box.y+i] = pad + l
+		}
+	}
+	if text != "" && box.h > 0 {
+		lines[box.h/2] = panels.Center(theme.Dim.Render(text), box.w)
+	}
+	return fitLines(strings.Join(lines, "\n"), box.w, box.h)
+}
+
 // placeVideo tells the video where it is on the screen, and hides it behind
 // popups and when the panel is not there.
 func (a *App) placeVideo() {
 	if a.yt.video == nil {
 		return
 	}
-	_, cols, rows := a.videoArea()
-	a.yt.video.Place(cols, rows, cols > 0 && a.popup == popupNone)
+	cols, rows := 0, 0
+	if a.yt.anim.active {
+		_, pic := a.videoRect()
+		cols, rows = pic.w, pic.h
+	} else {
+		_, cols, rows = a.videoArea()
+	}
+	a.yt.video.Place(cols, rows, cols > 0 && rows > 0 && a.popup == popupNone)
 }
 
 // videoPanel renders the video panel.
@@ -553,6 +718,8 @@ func (a App) videoPanel(height, cols, rows int) []string {
 	case np.State == models.StateLoading:
 		view.Message = "Loading…"
 		view.Cols, view.Rows = cols, rows // the frame, empty
+	case a.yt.anim.active:
+		view.Cols, view.Rows = cols, rows // the picture is in the box that moves
 	default:
 		view.ImageID, view.Cols, view.Rows = a.yt.video.ID(), cols, rows
 	}

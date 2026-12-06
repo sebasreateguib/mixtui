@@ -37,6 +37,7 @@ var helpBindings = []panels.Binding{
 	{Key: "f", Text: "Filter the searches (in Searches)"},
 	{Key: "x", Text: "Stop the video"},
 	{Key: "o", Text: "Video quality: auto, 360p, 540p, 720p"},
+	{Key: "z", Text: "Video full screen / back (also esc)"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
 	{},
 	{Text: "Other"},
@@ -103,6 +104,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return a.toggleYouTube()
 	case "z":
+		if a.yt.on {
+			return a.toggleFullVideo(true)
+		}
 		return a.toggleFullVisualizer(true)
 	case "f":
 		switch {
@@ -125,6 +129,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "left", "h", "shift+tab":
 		return a.focusPanel((a.focus + panelCount - 1) % panelCount)
 	case "esc":
+		if a.fullVideo() {
+			return a.toggleFullVideo(true)
+		}
 		if a.visFull {
 			return a.toggleFullVisualizer(true)
 		}
