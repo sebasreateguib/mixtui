@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 var mix = trackContext{kindPlaylist, " Mix"}

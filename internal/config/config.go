@@ -37,9 +37,26 @@ type Playing struct {
 }
 
 const (
-	dirName    = "applemusictui"
-	oldDirName = "sr-player" // the player's former name
+	dirName = "mixtui"
+	// formerDirName is the directory of the app while it was called
+	// applemusictui: it is moved to dirName (see moveFormerDir).
+	formerDirName = "applemusictui"
+	oldDirName    = "sr-player" // an earlier name, whose preferences are read
 )
+
+// moveFormerDir renames the directory of the app's former name, so that the
+// preferences and the history go on. It does nothing once dirName exists.
+func moveFormerDir() {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return
+	}
+	to := filepath.Join(dir, dirName)
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	_ = os.Rename(filepath.Join(dir, formerDirName), to)
+}
 
 // configFile and historyFile are the files in the app's directory.
 const (
@@ -69,6 +86,7 @@ func read(name string) ([]byte, error) {
 
 // Load returns the saved preferences, or the defaults if there are none.
 func Load() Config {
+	moveFormerDir()
 	var c Config
 	data, err := read(dirName)
 	if errors.Is(err, fs.ErrNotExist) {

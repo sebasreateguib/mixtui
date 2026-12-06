@@ -12,11 +12,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sebasreateguib/applemusictui/internal/tempfile"
+	"github.com/sebasreateguib/mixtui/internal/tempfile"
 )
 
 // thumbPrefix starts the name of every thumbnail file (see tempfile).
-const thumbPrefix = "applemusictui-thumb-"
+const thumbPrefix = "mixtui-thumb-"
 
 // thumbSizes are tried in order: hq720 (1280x720) is missing for some videos,
 // mqdefault (320x180) never is. Both are 16:9 with no black bars.

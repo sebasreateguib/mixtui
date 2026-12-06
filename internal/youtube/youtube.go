@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 // SearchLimit is the number of results of a search. Each search is a request

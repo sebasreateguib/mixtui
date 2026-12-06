@@ -1,4 +1,4 @@
-module github.com/sebasreateguib/applemusictui
+module github.com/sebasreateguib/mixtui
 
 go 1.24.2
 

@@ -10,11 +10,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
-	"github.com/sebasreateguib/applemusictui/internal/cava"
-	"github.com/sebasreateguib/applemusictui/internal/config"
-	"github.com/sebasreateguib/applemusictui/internal/models"
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
-	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
+	"github.com/sebasreateguib/mixtui/internal/cava"
+	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 func send(t *testing.T, a App, msgs ...tea.Msg) App {

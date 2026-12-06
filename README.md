@@ -1,12 +1,11 @@
-# Apple Music TUI — a terminal player for Apple Music on macOS
+# mixtui — a terminal player for Apple Music and YouTube on macOS
 
 ```text
-    ___                __     __  ___           _     ________  ______
-   /   |  ____  ____  / /__  /  |/  /_  _______(_)___/_  __/ / / /  _/
-  / /| | / __ \/ __ \/ / _ \/ /|_/ / / / / ___/ / ___// / / / / // /
- / ___ |/ /_/ / /_/ / /  __/ /  / / /_/ (__  ) / /__ / / / /_/ // /
-/_/  |_/ .___/ .___/_/\___/_/  /_/\__,_/____/_/\___//_/  \____/___/
-      /_/   /_/
+              _      __        _
+   ____ ___  (_)  __/ /___  __(_)
+  / __ `__ \/ / |/_/ __/ / / / /
+ / / / / / / />  </ /_/ /_/ / /
+/_/ /_/ /_/_/_/|_|\__/\__,_/_/
 ```
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
@@ -91,11 +90,11 @@ Grant them to your terminal. cava reads the system output directly, with no virt
 ## Getting Started
 
 ```bash
-git clone https://github.com/sebasreateguib/AppleMusicTUI.git
-cd AppleMusicTUI
+git clone https://github.com/sebasreateguib/mixtui.git
+cd mixtui
 
-go build -o applemusictui .
-./applemusictui
+go build -o mixtui .
+./mixtui
 ```
 
 Or without keeping a binary:
@@ -241,7 +240,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         └── panels/          # Frame, lists, now playing, visualizer, popups
 ```
 
-Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/applemusictui/config.json`.
+Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`.
 
 Run the tests with:
 

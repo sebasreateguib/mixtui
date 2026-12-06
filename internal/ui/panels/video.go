@@ -5,8 +5,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/sebasreateguib/applemusictui/internal/artwork"
-	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
+	"github.com/sebasreateguib/mixtui/internal/artwork"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 // ScreenBorder is the room the frame around the picture takes on each side.

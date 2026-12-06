@@ -1,7 +1,7 @@
-class Applemusictui < Formula
-  desc "Terminal player for Apple Music"
-  homepage "https://github.com/sebasreateguib/AppleMusicTUI"
-  url "https://github.com/sebasreateguib/AppleMusicTUI/archive/refs/tags/v0.1.0.tar.gz"
+class Mixtui < Formula
+  desc "Terminal player for Apple Music and YouTube"
+  homepage "https://github.com/sebasreateguib/mixtui"
+  url "https://github.com/sebasreateguib/mixtui/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
 
@@ -22,6 +22,6 @@ class Applemusictui < Formula
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/applemusictui --version")
+    assert_match version.to_s, shell_output("#{bin}/mixtui --version")
   end
 end

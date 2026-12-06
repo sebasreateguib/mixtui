@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 )
 
 const (

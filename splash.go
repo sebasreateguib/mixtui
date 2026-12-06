@@ -13,11 +13,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/sebasreateguib/applemusictui/assets"
+	"github.com/sebasreateguib/mixtui/assets"
 )
 
 const (
-	appName = "AppleMusicTUI"
+	appName = "mixtui"
 
 	// logoLineDelay draws the logo line by line.
 	logoLineDelay = 40 * time.Millisecond

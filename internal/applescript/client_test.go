@@ -3,7 +3,7 @@ package applescript
 import (
 	"testing"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 func TestParseTrackColumns(t *testing.T) {

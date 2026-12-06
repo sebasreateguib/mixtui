@@ -10,14 +10,14 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/applemusictui/internal/applescript"
-	"github.com/sebasreateguib/applemusictui/internal/artwork"
-	"github.com/sebasreateguib/applemusictui/internal/cava"
-	"github.com/sebasreateguib/applemusictui/internal/config"
-	"github.com/sebasreateguib/applemusictui/internal/models"
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
-	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
-	"github.com/sebasreateguib/applemusictui/internal/youtube"
+	"github.com/sebasreateguib/mixtui/internal/applescript"
+	"github.com/sebasreateguib/mixtui/internal/artwork"
+	"github.com/sebasreateguib/mixtui/internal/cava"
+	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
+	"github.com/sebasreateguib/mixtui/internal/youtube"
 )
 
 type tickMsg time.Time

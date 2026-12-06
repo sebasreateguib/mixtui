@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 // Every launch of osascript makes macOS check permissions and signatures again,

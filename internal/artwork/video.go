@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/sebasreateguib/applemusictui/internal/tempfile"
+	"github.com/sebasreateguib/mixtui/internal/tempfile"
 )
 
 // keptFrames is how many frame files may wait for the terminal to read them.
@@ -26,7 +26,7 @@ const (
 )
 
 // framePrefix starts the name of every frame file (see tempfile).
-const framePrefix = "applemusictui-tty-graphics-protocol-"
+const framePrefix = "mixtui-tty-graphics-protocol-"
 
 // Video shows a stream of RGB frames as a single image that is replaced at
 // every frame. The UI prints Cells for its ID once; the terminal repaints the

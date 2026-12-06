@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 func escapeAppleScriptString(s string) string {
@@ -475,7 +475,7 @@ end tell`, escapedQuery)
 // returns its path. Returns "" if no artwork is available.
 func GetArtworkPath() string {
 	// Clean up any old artwork files to prevent filling up /tmp
-	oldFiles, _ := filepath.Glob("/tmp/applemusictui-art-*.jpg")
+	oldFiles, _ := filepath.Glob("/tmp/mixtui-art-*.jpg")
 	for _, f := range oldFiles {
 		os.Remove(f)
 	}
@@ -487,7 +487,7 @@ func GetArtworkPath() string {
 	}
 
 	// Generate a guaranteed unique path for cache-busting the UI
-	artworkCachePath := fmt.Sprintf("/tmp/applemusictui-art-%d.jpg", time.Now().UnixNano())
+	artworkCachePath := fmt.Sprintf("/tmp/mixtui-art-%d.jpg", time.Now().UnixNano())
 
 	script := fmt.Sprintf(`
 tell application "Music"

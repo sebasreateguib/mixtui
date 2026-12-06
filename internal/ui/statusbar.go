@@ -7,9 +7,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
-	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
+	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 const (

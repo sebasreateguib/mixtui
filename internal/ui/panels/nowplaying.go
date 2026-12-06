@@ -13,10 +13,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sebasreateguib/applemusictui/assets"
-	"github.com/sebasreateguib/applemusictui/internal/artwork"
-	"github.com/sebasreateguib/applemusictui/internal/models"
-	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
+	"github.com/sebasreateguib/mixtui/assets"
+	"github.com/sebasreateguib/mixtui/internal/artwork"
+	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 const (

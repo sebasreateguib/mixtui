@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 func TestParseNowPlaying(t *testing.T) {

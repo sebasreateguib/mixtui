@@ -3,8 +3,8 @@ package ui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/applemusictui/internal/artwork"
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/artwork"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 )
 
 var helpBindings = []panels.Binding{

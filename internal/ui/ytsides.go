@@ -6,10 +6,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/applemusictui/internal/config"
-	"github.com/sebasreateguib/applemusictui/internal/models"
-	"github.com/sebasreateguib/applemusictui/internal/ui/panels"
-	"github.com/sebasreateguib/applemusictui/internal/youtube"
+	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/youtube"
 )
 
 // While YouTube is shown, the lists on the left are its own: the latest

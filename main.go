@@ -8,9 +8,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/applemusictui/internal/artwork"
-	"github.com/sebasreateguib/applemusictui/internal/config"
-	"github.com/sebasreateguib/applemusictui/internal/ui"
+	"github.com/sebasreateguib/mixtui/internal/artwork"
+	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/ui"
 )
 
 // version is set by the release build.
@@ -18,7 +18,7 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
-		fmt.Println("applemusictui", version)
+		fmt.Println("mixtui", version)
 		return
 	}
 
@@ -45,7 +45,7 @@ func main() {
 	_, err := p.Run()
 	app.Close()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error running applemusictui: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error running mixtui: %v\n", err)
 		os.Exit(1)
 	}
 }

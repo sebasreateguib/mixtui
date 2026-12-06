@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 func TestVolumeKeysAddUp(t *testing.T) {

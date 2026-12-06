@@ -1,5 +1,5 @@
 {
-  description = "AppleMusicTUI - Terminal UI for Apple Music";
+  description = "mixtui - Terminal UI for Apple Music and YouTube";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -10,21 +10,21 @@
         f (import nixpkgs { inherit system; }));
     in {
       packages = eachSystem (pkgs: rec {
-        default = music-player;
-        music-player = pkgs.buildGoModule {
-          pname = "music-player";
+        default = mixtui;
+        mixtui = pkgs.buildGoModule {
+          pname = "mixtui";
           version = "unstable";
           src = ./.;
           vendorHash = "sha256-SMhllO87YlmySHroKfPq1pHb67CwHaZ3XMp3t983etc=";
           postInstall = ''
-            mkdir -p $out/share/music-player
-            cp -r assets $out/share/music-player/
+            mkdir -p $out/share/mixtui
+            cp -r assets $out/share/mixtui/
           '';
           meta = with pkgs.lib; {
             description = "Terminal UI for Apple Music (macOS)";
-            mainProgram = "SR-Player";
+            mainProgram = "mixtui";
             platforms = platforms.darwin;
-            homepage = "https://github.com/sebasreateguib/AppleMusicTUI";
+            homepage = "https://github.com/sebasreateguib/mixtui";
           };
         };
       });

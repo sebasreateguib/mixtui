@@ -5,8 +5,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/applemusictui/internal/applescript"
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/applescript"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 // Music takes a moment to report what it was just told.

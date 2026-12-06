@@ -30,6 +30,7 @@ type Video struct {
 // yet it is taken from there, and written to its own file at once: the
 // preferences no longer keep it, so their next save would lose it.
 func LoadHistory() History {
+	moveFormerDir()
 	var h History
 	p, err := filePath(dirName, historyFile)
 	if err != nil {

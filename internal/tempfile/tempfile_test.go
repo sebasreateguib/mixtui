@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const prefix = "applemusictui-test-"
+const prefix = "mixtui-test-"
 
 func TestName(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sebasreateguib/applemusictui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
 const (
