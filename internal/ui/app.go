@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -170,6 +171,10 @@ type App struct {
 	visLevels  []byte
 	visErr     error
 	visHeardAt time.Time // last time audio was heard, or none was expected
+	visFull    bool      // the visualizer takes the whole body
+	visScroll  float64   // how far the animated styles have moved
+	visFrameAt time.Time // last frame from cava, to move them by real time
+	visAnim    visTransition
 
 	config          config.Config
 	imagesSupported bool
@@ -246,9 +251,17 @@ func (a *App) updateVisualizer(e cava.Event) {
 		a.visLevels = nil
 		return
 	}
+	now := time.Now()
 	if !cava.IsSilent(e.Levels) {
-		a.visHeardAt = time.Now()
+		a.visHeardAt = now
 	}
+	// Moved by the time between frames, so it goes smoothly at cava's rate;
+	// a long gap (the visualizer was hidden) does not make it jump.
+	if a.isPlaying() && !a.visFrameAt.IsZero() {
+		dt := min(now.Sub(a.visFrameAt).Seconds(), 0.1)
+		a.visScroll = math.Mod(a.visScroll+dt*panels.OutrunScrollPerSec, 1)
+	}
+	a.visFrameAt = now
 	if !a.isPlaying() {
 		// cava hears the whole system: while Music is paused let the bars
 		// fall instead of following other apps.
@@ -349,7 +362,104 @@ func (a *App) setNotice(text string) {
 }
 
 func (a App) visualizerVisible() bool {
-	return a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall() && !a.yt.on
+	return a.fullVisualizer() || a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall() && !a.yt.on
+}
+
+// fullVisualizer reports whether the visualizer takes the whole body.
+func (a App) fullVisualizer() bool {
+	return a.visFull && !a.yt.on && !a.layout.tooSmall()
+}
+
+// toggleFullVisualizer shows the visualizer in place of the panels, or back.
+// With animate, it grows from its panel to the whole body, or shrinks back.
+func (a *App) toggleFullVisualizer(animate bool) tea.Cmd {
+	if a.yt.on && !a.visFull {
+		a.setNotice("The visualizer is not shown with YouTube")
+		return nil
+	}
+	from, running := a.visRect(), a.visAnim.active
+	a.visFull = !a.visFull
+	if !animate || a.layout.tooSmall() || a.yt.on {
+		a.visAnim = visTransition{}
+		a.resizeVisualizer()
+		return nil
+	}
+	// Turned around halfway: it goes back from where it is.
+	a.visAnim = visTransition{active: true, from: from, start: time.Now()}
+	if running {
+		return nil // its frames are already coming
+	}
+	return visAnimCmd()
+}
+
+// visTransition is the visualizer growing to the whole body, or shrinking
+// back to its panel.
+type visTransition struct {
+	active bool
+	from   rect
+	start  time.Time
+	p      float64 // progress, 0 to 1
+}
+
+// rect is an area of the body, in cells.
+type rect struct{ x, y, w, h int }
+
+type visAnimMsg time.Time
+
+const visAnimDuration = 280 * time.Millisecond
+
+func visAnimCmd() tea.Cmd {
+	return tea.Tick(time.Second/60, func(t time.Time) tea.Msg { return visAnimMsg(t) })
+}
+
+// stepVisAnim moves the transition to the current time.
+func (a *App) stepVisAnim() tea.Cmd {
+	if !a.visAnim.active {
+		return nil
+	}
+	a.visAnim.p = min(1, float64(time.Since(a.visAnim.start))/float64(visAnimDuration))
+	if a.visAnim.p >= 1 {
+		a.visAnim = visTransition{}
+		a.resizeVisualizer() // cava restarts: only once it has stopped moving
+		return nil
+	}
+	return visAnimCmd()
+}
+
+// visTarget is where the visualizer goes: the body, or its panel. Without a
+// panel, it shrinks into the bottom of the main column.
+func (a App) visTarget() rect {
+	l := a.layout
+	switch {
+	case a.visFull:
+		return rect{0, 0, a.width, l.bodyH}
+	case l.visH > 0 && !a.queueInMain():
+		return rect{l.leftW, l.tracksH, l.mainW, l.visH}
+	default:
+		return rect{l.leftW, l.bodyH, l.mainW, 0}
+	}
+}
+
+// visRect is where the visualizer is drawn now.
+func (a App) visRect() rect {
+	to := a.visTarget()
+	if !a.visAnim.active {
+		return to
+	}
+	t := 1 - a.visAnim.p
+	e := 1 - t*t*t // ease out: fast at first, settling at the end
+	mix := func(from, to int) int { return from + int(math.Round(float64(to-from)*e)) }
+	f := a.visAnim.from
+	return rect{mix(f.x, to.x), mix(f.y, to.y), mix(f.w, to.w), mix(f.h, to.h)}
+}
+
+// resizeVisualizer asks cava for as many bars as the visualizer shows.
+func (a *App) resizeVisualizer() {
+	width := a.layout.mainW
+	if a.fullVisualizer() {
+		width = a.width
+	}
+	a.visualizer.Resize(panels.VisualizerBars(width))
 }
 
 // queueInMain reports whether Up Next replaces the tracks panel.
@@ -567,11 +677,14 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.width, a.height = msg.Width, msg.Height
 		a.cellRatio = cellRatio()
 		a.relayout()
-		a.visualizer.Resize(panels.VisualizerBars(a.layout.mainW))
+		a.resizeVisualizer()
 
 	case visualizerMsg:
 		a.updateVisualizer(cava.Event(msg))
 		cmds = append(cmds, a.waitVisualizer())
+
+	case visAnimMsg:
+		cmds = append(cmds, a.stepVisAnim())
 
 	case tickMsg:
 		a.tick++
@@ -752,13 +865,30 @@ func (a App) View() string {
 		return strings.Join(lines, "\n")
 	}
 
-	lines := joinColumns(a.columns()...)
-	withTrack := !a.layout.wide()
+	var lines []string
+	full := a.fullVisualizer() && !a.visAnim.active
+	if full {
+		vis := panels.RenderVisualizerPanel(a.width, a.layout.bodyH, a.visLevels, a.visualizerNotice(),
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, true)
+		lines = a.fade(strings.Split(vis, "\n"))
+	} else {
+		lines = joinColumns(a.columns()...)
+	}
+	if r := a.visRect(); a.visAnim.active && r.w >= 4 && r.h >= 2 {
+		vis := panels.RenderVisualizerPanel(r.w, r.h, a.visLevels, a.visualizerNotice(),
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, a.visFull)
+		lines = panels.Place(lines, a.fade(strings.Split(vis, "\n")), r.x, r.y, a.width)
+	}
+	withTrack := !a.layout.wide() || full
 	np := a.shownNowPlaying()
 	lines = append(lines, a.fade(a.cache.player.get(playerKey{a.width, np, withTrack}, func() []string {
 		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
 	}))...)
-	brandText := encryptedLabel(brand, a.tick)
+	label := brand
+	if a.yt.on {
+		label = ytBrand
+	}
+	brandText := encryptedLabel(label, a.tick)
 	filtering := a.filteringSearches() || a.filteringTracks()
 	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering}, func() []string {
 		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering), a.width, bottomHeight)
@@ -837,7 +967,8 @@ func (a App) columns() [][]string {
 			a.visLevels,
 			a.visualizerNotice(),
 			panels.VisualizerStyle(a.config.VisualizerStyle),
-			a.tick,
+			a.visScroll,
+			false,
 		)
 		main = append(main, strings.Split(vis, "\n")...)
 	}

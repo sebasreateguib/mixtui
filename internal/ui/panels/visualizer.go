@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -79,8 +80,8 @@ func renderVisualizer(levels []byte, width int, height int) string {
 // vcell is one terminal cell of a canvas: a rune and its foreground colour
 // ("" leaves the terminal default).
 type vcell struct {
-	r rune
-	c string
+	r     rune
+	c, bg string // bg "" leaves the terminal default
 }
 
 // vcanvas is a small grid the styles draw on, so each one can compose its own
@@ -105,7 +106,7 @@ func (cv *vcanvas) set(x, y int, r rune, color string) {
 	if x < 0 || y < 0 || x >= cv.w || y >= cv.h {
 		return
 	}
-	cv.cells[y][x] = vcell{r: r, c: color}
+	cv.cells[y][x] = vcell{r: r, c: color, bg: cv.cells[y][x].bg}
 }
 
 func (cv *vcanvas) text(x, y int, s string, color string) {
@@ -122,14 +123,21 @@ func (cv *vcanvas) String() string {
 		for x := 0; x < len(row); {
 			end := x
 			run := make([]rune, 0, len(row)-x)
-			for end < len(row) && row[end].c == row[x].c {
+			for end < len(row) && row[end].c == row[x].c && row[end].bg == row[x].bg {
 				run = append(run, row[end].r)
 				end++
 			}
-			if row[x].c == "" {
+			if row[x].c == "" && row[x].bg == "" {
 				sb.WriteString(string(run))
 			} else {
-				sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(row[x].c)).Render(string(run)))
+				style := lipgloss.NewStyle()
+				if row[x].c != "" {
+					style = style.Foreground(lipgloss.Color(row[x].c))
+				}
+				if row[x].bg != "" {
+					style = style.Background(lipgloss.Color(row[x].bg))
+				}
+				sb.WriteString(style.Render(string(run)))
 			}
 			x = end
 		}
@@ -492,75 +500,266 @@ func gradient(stops []string, f float64) string {
 	return string(out)
 }
 
-// renderOutrun draws a retro sunset: a round striped sun sinking behind a
-// smooth neon skyline, over a horizon and a perspective grid. The sun and the
-// grid are drawn in braille dots, so the circle and the diagonals are smooth.
-func renderOutrun(levels []byte, width, height int) string {
+// renderOutrun draws a synthwave scene, ported from spotatui's Outrun: a
+// striped sunset sun whose cut-outs widen with the bass, the spectrum as a
+// neon mountain skyline in front of it, and a magenta perspective grid
+// scrolling toward the viewer.
+func renderOutrun(levels []byte, width, height int, scroll float64) string {
+	var (
+		skyTop    = rgb{22, 6, 40}
+		skyBottom = rgb{110, 24, 96}
+		ground    = rgb{10, 4, 22}
+		mountain  = rgb{12, 4, 28}
+		neon      = rgb{0, 240, 255}
+		neonDim   = rgb{0, 150, 210}
+		grid      = rgb{255, 40, 200}
+		gridFar   = rgb{190, 30, 160}
+		horizon   = rgb{255, 90, 220}
+	)
+	const ridgePoints = 48
+
 	cv := newCanvas(width, height)
-	ground := clampInt(height*2/5, 2, max(2, height-2))
-	sky := height - ground
-	horizon := sky
-	dotsW, dotsH := width*2, height*4
-	horizonDot := horizon * 4 // the first dot row below the sky
+	horizonRow := (height*17 + 15) / 30
+	for y := range height {
+		color := ground
+		if y < horizonRow {
+			color = lerpRGB(skyTop, skyBottom, float64(y)/float64(horizonRow))
+		}
+		for x := range width {
+			cv.cells[y][x] = vcell{r: ' ', c: color.hex(), bg: color.hex()}
+		}
+	}
 
-	// Sun: a half disc sitting on the horizon. A dot is square, so the radius
-	// is the same in both directions.
-	r := min(sky*4, width)
-	sunColors := []string{"#FF4FD8", "#FF7A5C", "#FFB347", "#FFE066"}
-	for py := horizonDot - r; py < horizonDot; py++ {
-		d := float64(horizonDot - py) // dots above the horizon
-		if r >= 12 {
-			// Stripes cut into the lower part, thicker towards the horizon.
-			t := d / float64(r)
-			period := max(3, r/5)
-			if t < 0.55 && int(d)%period < int((0.55-t)/0.55*float64(period-1)+0.5) {
-				continue
+	mono := make([]float64, len(levels))
+	for i, l := range levels {
+		mono[i] = float64(l) / 255
+	}
+	phase := math.Mod(scroll, 1)
+	bass := 0.0
+	for _, v := range mono[:min(3, len(mono))] {
+		bass = max(bass, v)
+	}
+
+	dots := newDotGrid(width, height)
+	cw, ch := float64(dots.w), float64(dots.h)
+	hz := float64(horizonRow) * 4
+
+	// The sun: a disc with horizontal cut-outs in its lower half, thicker
+	// toward the horizon, widening with the bass.
+	sx, sy, sr := cw*0.5, hz-4, hz*0.68
+	for y := max(sy-sr, 0); y <= sy; y++ {
+		depth := (y - (sy - sr)) / sr
+		cut := false
+		if depth > 0.45 {
+			gap := 1 + int((depth-0.45)/0.55*4+bass*2)
+			d := (int(sy) - int(y)) % 7
+			if d < 0 {
+				d += 7
 			}
+			cut = d < gap
 		}
-		cellCenter := float64(horizonDot - (py/4*4 + 2))
-		color := gradient(sunColors, cellCenter/float64(r))
-		half := int(math.Sqrt(float64(r*r) - (d-0.5)*(d-0.5)))
-		for px := dotsW/2 - half; px < dotsW/2+half; px++ {
-			cv.setDot(px, py, color)
+		if !cut {
+			half := math.Sqrt(max(0, sr*sr-(y-sy)*(y-sy)))
+			dots.rect(sx-half, y, sx+half, y+1, lerpRGB(rgb{255, 236, 110}, rgb{255, 50, 150}, depth))
 		}
 	}
 
-	// Perspective grid: lines converge on the middle of the horizon.
-	gridColor := "#8A4BD8"
-	vx, vy := dotsW/2, horizonDot+2
-	depth := dotsH - 1 - vy
-	// Few lines: on a shallow floor more of them just merge into a solid band.
-	spacing := max(depth*3/2, dotsW/14)
-	for j := -4; j <= 4; j++ {
-		cv.dotLine(vx, vy, vx+j*spacing, dotsH-1, gridColor)
+	// The skyline: the spectrum as a ridge, everything below it erased so the
+	// sun sets behind it, with a two-dot neon rim.
+	ridge := resample(mono, ridgePoints)
+	ridgeHeight := hz * 0.44
+	topAt := func(x float64) float64 {
+		pos := x / max(cw-1, 1) * (ridgePoints - 1)
+		i := min(int(math.Floor(pos)), ridgePoints-2)
+		f := pos - float64(i)
+		v := ridge[i]*(1-f) + ridge[i+1]*f
+		return hz - 1 - v*ridgeHeight
 	}
-	last := -1
-	for k := 1; k <= ground; k++ {
-		t := float64(k) / float64(ground)
-		py := vy + int(float64(depth)*t*t)
-		if py == last {
+	for x := range dots.w {
+		top := topAt(float64(x))
+		for y := top + 2; y < hz; y++ {
+			dots.clear(float64(x), y)
+		}
+		dots.set(float64(x), top, neon)
+		dots.set(float64(x), top+1, neonDim)
+	}
+
+	// The grid: lines running to a vanishing point on the horizon (kept clear
+	// of the horizon itself), the horizon line, and cross lines spaced like a
+	// ground plane, scrolling toward the viewer.
+	vx := cw / 2
+	far, near := cw*9/232, cw*62/232
+	if start := hz + 7; ch-1-hz > 7 {
+		t := (start - hz) / (ch - 1 - hz)
+		for i := -9; i <= 9; i++ {
+			xFar, xNear := vx+float64(i)*far, vx+float64(i)*near
+			dots.line(xFar+(xNear-xFar)*t, start, xNear, ch-1, grid)
+		}
+	}
+	dots.rect(0, hz, cw, hz+1, horizon)
+	for k := range 8 {
+		z := 1.25 * math.Pow(1.65, float64(k)-phase)
+		if z < 1 {
 			continue
 		}
-		last = py
-		for px := 0; px < dotsW; px++ {
-			cv.setDot(px, py, gridColor)
+		y := hz + (ch-hz)/z
+		// Lines bunched against the horizon read as noise at dot resolution.
+		if y-hz < 6 {
+			break
 		}
+		color := gridFar
+		if z < 3 {
+			color = grid
+		}
+		dots.rect(0, y, cw, y+1, color)
 	}
+	dots.blit(cv)
 
-	// Skyline, in front of the sun.
-	city := []string{"#13D8FF", "#4778FF", "#B34DFF", "#FF4FD8"}
-	for x := range width {
-		units := smoothAt(levels, x, width) * sky * 8 / 255
-		for y := range sky {
-			if blk := eighthBlocks[clampInt(units-(sky-1-y)*8, 0, 8)]; blk != ' ' {
-				cv.set(x, y, blk, ramp(city, y, sky))
+	// Mountains: their cells take a near-black background against the sky.
+	for cx := range width {
+		for row := int(topAt(float64(cx*2))/4) + 1; row < horizonRow; row++ {
+			if row >= 0 {
+				cv.cells[row][cx].bg = mountain.hex()
 			}
 		}
 	}
-	for x := range width {
-		cv.set(x, horizon, '─', "#FF4FD8")
+
+	if height > 1 {
+		cv.text(2, 1, "O U T R U N", neon.hex())
 	}
 	return cv.String()
+}
+
+type rgb [3]uint8
+
+func (c rgb) hex() string { return fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2]) }
+
+func lerpRGB(a, b rgb, t float64) rgb {
+	t = max(0, min(1, t))
+	var out rgb
+	for i := range out {
+		out[i] = uint8(math.Round(float64(a[i]) + (float64(b[i])-float64(a[i]))*t))
+	}
+	return out
+}
+
+// resample linearly resamples values onto target points.
+func resample(values []float64, target int) []float64 {
+	out := make([]float64, target)
+	switch {
+	case target == 0 || len(values) == 0:
+		return out
+	case len(values) == 1 || target == 1:
+		for i := range out {
+			out[i] = values[0]
+		}
+		return out
+	}
+	scale := float64(len(values)-1) / float64(target-1)
+	for i := range out {
+		pos := float64(i) * scale
+		idx := int(pos)
+		frac := pos - float64(idx)
+		if idx+1 < len(values) {
+			out[i] = values[idx]*(1-frac) + values[idx+1]*frac
+		} else {
+			out[i] = values[min(idx, len(values)-1)]
+		}
+	}
+	return out
+}
+
+// dotGrid is a braille dot canvas, 2x4 dots per cell, where each dot keeps
+// its own colour; a cell takes the colour most of its dots have.
+type dotGrid struct {
+	w, h int
+	dots []rgb
+	on   []bool
+}
+
+func newDotGrid(cols, rows int) *dotGrid {
+	w, h := max(0, cols)*2, max(0, rows)*4
+	return &dotGrid{w: w, h: h, dots: make([]rgb, w*h), on: make([]bool, w*h)}
+}
+
+// set lights the dot nearest (x, y); off-canvas points are ignored.
+func (d *dotGrid) set(x, y float64, c rgb) {
+	x, y = math.Round(x), math.Round(y)
+	if x >= 0 && y >= 0 && int(x) < d.w && int(y) < d.h {
+		i := int(y)*d.w + int(x)
+		d.dots[i], d.on[i] = c, true
+	}
+}
+
+func (d *dotGrid) clear(x, y float64) {
+	x, y = math.Round(x), math.Round(y)
+	if x >= 0 && y >= 0 && int(x) < d.w && int(y) < d.h {
+		d.on[int(y)*d.w+int(x)] = false
+	}
+}
+
+func (d *dotGrid) line(x0, y0, x1, y1 float64, c rgb) {
+	steps := int(max(1, math.Ceil(max(math.Abs(x1-x0), math.Abs(y1-y0)))))
+	for i := 0; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		d.set(x0+(x1-x0)*t, y0+(y1-y0)*t, c)
+	}
+}
+
+func (d *dotGrid) rect(x0, y0, x1, y1 float64, c rgb) {
+	for y := math.Round(y0); y < math.Round(y1); y++ {
+		for x := math.Round(x0); x < math.Round(x1); x++ {
+			d.set(x, y, c)
+		}
+	}
+}
+
+// blit draws the dots onto the canvas, keeping each cell's background; cells
+// with no dots are left as they are.
+func (d *dotGrid) blit(cv *vcanvas) {
+	bits := [2][4]rune{{0x01, 0x02, 0x04, 0x40}, {0x08, 0x10, 0x20, 0x80}}
+	type count struct {
+		c rgb
+		n int
+	}
+	for cy := 0; cy < min(cv.h, d.h/4); cy++ {
+		for cx := 0; cx < min(cv.w, d.w/2); cx++ {
+			var glyph rune
+			var counts [8]count
+			seen := 0
+			for dx := range 2 {
+				for dy := range 4 {
+					i := (cy*4+dy)*d.w + cx*2 + dx
+					if !d.on[i] {
+						continue
+					}
+					glyph |= bits[dx][dy]
+					j := 0
+					for j < seen && counts[j].c != d.dots[i] {
+						j++
+					}
+					if j == seen {
+						counts[j] = count{c: d.dots[i]}
+						seen++
+					}
+					counts[j].n++
+				}
+			}
+			if seen == 0 {
+				continue
+			}
+			// Most dots wins; ties go to the brighter colour.
+			best := counts[0]
+			for _, k := range counts[1:seen] {
+				bright := func(c rgb) int { return int(c[0]) + int(c[1]) + int(c[2]) }
+				if k.n > best.n || (k.n == best.n && bright(k.c) > bright(best.c)) {
+					best = k
+				}
+			}
+			cell := &cv.cells[cy][cx]
+			cell.r, cell.c = 0x2800+glyph, best.c.hex()
+		}
+	}
 }
 
 // renderRackEQ draws a rack graphic equaliser: a few fat channels of LED
@@ -611,8 +810,13 @@ func VisualizerBars(width int) int {
 	return (inner + 1) / 2
 }
 
-// renderStyle draws one style into a width x height area.
-func renderStyle(style VisualizerStyle, levels []byte, width, height, tick int) string {
+// OutrunScrollPerSec is how many line spacings of the Outrun grid pass per
+// second: the scroll given to the renderers grows by this while playing.
+const OutrunScrollPerSec = 0.55
+
+// renderStyle draws one style into a width x height area. scroll is how far
+// the animated styles have moved, see OutrunScrollPerSec.
+func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll float64) string {
 	switch style {
 	case VisualizerBarGraph:
 		return renderBarGraph(levels, width, height)
@@ -621,7 +825,7 @@ func renderStyle(style VisualizerStyle, levels []byte, width, height, tick int) 
 	case VisualizerWinamp:
 		return renderWinamp(levels, width, height)
 	case VisualizerOutrun:
-		return renderOutrun(levels, width, height)
+		return renderOutrun(levels, width, height, scroll)
 	case VisualizerAnalogVU:
 		return renderAnalogVU(levels, width, height)
 	case VisualizerRackEQ:
@@ -632,16 +836,23 @@ func renderStyle(style VisualizerStyle, levels []byte, width, height, tick int) 
 }
 
 // RenderVisualizerPanel draws the selected style, or notice in its place.
-func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, tick int) string {
+func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, scroll float64, full bool) string {
 	if !IsVisualizerStyle(string(style)) {
 		style = VisualizerCava
 	}
-	frame := Frame{Title: "Visualizer", Info: string(style), Footer: "V next"}
+	frame := Frame{Title: "Visualizer", Info: string(style), Footer: "v next · z full screen"}
+	if full {
+		frame.Footer = "v next · z/esc back"
+	}
 	innerWidth, innerHeight := visualizerInnerSize(width, height)
 	if innerWidth < 1 || innerHeight < 1 || notice != "" {
 		return frame.Render(width, height, message(notice, width-2, innerHeight))
 	}
-	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, tick), "\n")
+	if style == VisualizerOutrun {
+		// It paints its own background, which goes from border to border.
+		return frame.Render(width, height, strings.Split(renderStyle(style, levels, width-2, innerHeight, scroll), "\n"))
+	}
+	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, scroll), "\n")
 	for i, l := range lines {
 		lines[i] = " " + l
 	}

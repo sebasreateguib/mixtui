@@ -181,8 +181,16 @@ func Overlay(base, popup string, width, height int, above float64) string {
 	rows := strings.Split(popup, "\n")
 	popupW := ansi.StringWidth(rows[0])
 	x, y := max(0, (width-popupW)/2), max(0, int(float64(height-len(rows))*above))
+	return strings.Join(Place(strings.Split(base, "\n"), rows, x, y, width), "\n")
+}
 
-	lines := strings.Split(base, "\n")
+// Place draws rows, all as wide as the first, over lines (width cells each)
+// with their top-left corner at (x, y). It changes lines and returns them.
+func Place(lines, rows []string, x, y, width int) []string {
+	if len(rows) == 0 {
+		return lines
+	}
+	popupW := ansi.StringWidth(rows[0])
 	for i, row := range rows {
 		if y+i >= len(lines) {
 			break
@@ -201,5 +209,5 @@ func Overlay(base, popup string, width, height int, above float64) string {
 
 		lines[y+i] = left + row + "\x1b[0m" + right
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }

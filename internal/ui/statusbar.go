@@ -12,7 +12,10 @@ import (
 	"github.com/sebasreateguib/applemusictui/internal/ui/theme"
 )
 
-const brand = "Apple Music TUI"
+const (
+	brand   = "Apple Music TUI"
+	ytBrand = "Youtube TUI"
+)
 
 // playerLine is the line of the playback bar, and where its progress bar goes.
 type playerLine struct {

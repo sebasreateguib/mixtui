@@ -21,7 +21,7 @@ func TestVisualizerStylesRenderPanelAtRequestedSize(t *testing.T) {
 
 	for _, style := range styles {
 		t.Run(string(style), func(t *testing.T) {
-			got := RenderVisualizerPanel(64, 8, levels, "", style, 13)
+			got := RenderVisualizerPanel(64, 8, levels, "", style, 0.3, false)
 			lines := strings.Split(got, "\n")
 			if len(lines) != 8 {
 				t.Fatalf("got %d rows, want 8", len(lines))
@@ -57,7 +57,7 @@ func TestVisualizerStylesLookDifferent(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{60, 4}, {60, 6}, {60, 10}, {120, 8}} {
 		seen := map[string]VisualizerStyle{}
 		for _, style := range visualizerStyles {
-			body := renderStyle(style, levels, size.w, size.h, 5)
+			body := renderStyle(style, levels, size.w, size.h, 0.4)
 			lines := strings.Split(body, "\n")
 			if len(lines) != size.h {
 				t.Fatalf("%s %dx%d: got %d rows", style, size.w, size.h, len(lines))

@@ -44,7 +44,7 @@ func newLayout(width, height, activeSide, playlists int) Layout {
 	l.mainW = width - l.leftW - l.rightW
 
 	if l.bodyH >= 20 {
-		l.visH = clamp(l.bodyH/4, 6, 12)
+		l.visH = clamp(l.bodyH/3, 8, 16)
 	}
 	l.tracksH = l.bodyH - l.visH
 

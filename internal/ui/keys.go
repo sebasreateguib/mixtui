@@ -42,6 +42,7 @@ var helpBindings = []panels.Binding{
 	{Key: "/", Text: "Search the library"},
 	{Key: "i", Text: "Artwork: pixelated / photo"},
 	{Key: "v / V", Text: "Next visualizer style"},
+	{Key: "z", Text: "Visualizer full screen / back (also esc)"},
 	{Key: "R", Text: "Refresh the library"},
 	{Key: "?", Text: "This help"},
 	{Key: "q", Text: "Quit (asks first)"},
@@ -96,7 +97,12 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return a.search.Open()
 	case "y":
+		if a.visFull {
+			a.toggleFullVisualizer(false)
+		}
 		return a.toggleYouTube()
+	case "z":
+		return a.toggleFullVisualizer(true)
 	case "f":
 		switch {
 		case a.yt.on && a.focus == ytSearches:
@@ -118,6 +124,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "left", "h", "shift+tab":
 		return a.focusPanel((a.focus + panelCount - 1) % panelCount)
 	case "esc":
+		if a.visFull {
+			return a.toggleFullVisualizer(true)
+		}
 		if text, _ := a.yt.sides[ytSearches].Filter(); a.yt.on && a.focus == ytSearches && text != "" {
 			a.clearSearchFilter()
 			return nil
