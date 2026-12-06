@@ -204,14 +204,35 @@ func (p *Player) kill() {
 	}
 }
 
-// read passes the frames of proc on until it exits.
+// frame is a frame read from ffmpeg, waiting to be shown.
+type frame struct {
+	pix     []byte
+	arrived time.Time
+}
+
+// pacedFrames is how many frames may wait to be shown: a frame never waits
+// longer than the next two take to come (see pacer.due).
+const pacedFrames = 2
+
+// read passes the frames of proc on until it exits, at the times a pacer
+// gives. The buffers go round between read and show, so playing a video
+// does not allocate memory for every frame.
 func (p *Player) read(proc *process) {
+	frames := make(chan frame, pacedFrames)
+	free := make(chan []byte, pacedFrames+2) // one being read, one being shown
+	for range cap(free) {
+		free <- make([]byte, frameBytes)
+	}
+	shown := make(chan struct{})
+	go p.show(proc, frames, free, shown)
+
 	first := true
-	pix := make([]byte, frameBytes) // one buffer for every frame
 	for {
+		pix := <-free
 		if _, err := io.ReadFull(proc.stdout, pix); err != nil {
 			break
 		}
+		frames <- frame{pix, time.Now()}
 		if first {
 			first = false
 			p.mu.Lock()
@@ -223,8 +244,9 @@ func (p *Player) read(proc *process) {
 			}
 			p.mu.Unlock()
 		}
-		p.onFrame(pix, FrameWidth, FrameHeight)
 	}
+	close(frames)
+	<-shown
 
 	err := proc.wait()
 	p.mu.Lock()
@@ -253,6 +275,21 @@ func (p *Player) read(proc *process) {
 		return
 	}
 	p.send(Event{Kind: Ended})
+}
+
+// show passes the frames read from proc on to onFrame when they are due,
+// until frames is closed, then closes shown. The frames of a process that was
+// killed are dropped: the video was paused or moved.
+func (p *Player) show(proc *process, frames <-chan frame, free chan<- []byte, shown chan<- struct{}) {
+	defer close(shown)
+	var pc pacer
+	for f := range frames {
+		time.Sleep(time.Until(pc.due(f.arrived)))
+		if !proc.killed.Load() {
+			p.onFrame(f.pix, FrameWidth, FrameHeight)
+		}
+		free <- f.pix
+	}
 }
 
 func (p *Player) send(e Event) {
