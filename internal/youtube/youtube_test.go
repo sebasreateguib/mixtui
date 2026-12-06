@@ -89,18 +89,32 @@ func TestResolveRejectsBadIDs(t *testing.T) {
 }
 
 func TestFFmpegArgs(t *testing.T) {
-	args := strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A"}, 30, 50, 720), " ")
-	for _, part := range []string{"-ss 30.00 -i V", "-ss 30.00 -i A", "-map 0:v:0", "-map 1:a:0", "volume=0.250", "-f audiotoolbox",
-		"scale=1280:720:", "pad=1280:720:", "-re -readrate_catchup 1 -ss 30.00 -i V"} {
+	// The sound is read audioLead ahead, and goes out on descriptor 3.
+	args := strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A"}, 30, 50, 720, false), " ")
+	for _, part := range []string{"-re -readrate_catchup 1 -ss 30.00 -i V", "-ss 30.25 -i A", "-map 0:v:0", "-map 1:a:0", "volume=0.250",
+		"scale=1280:720:", "pad=1280:720:", "-f s16le -ar 48000 -ac 2 pipe:3"} {
 		if !strings.Contains(args, part) {
 			t.Errorf("args lack %q:\n%s", part, args)
 		}
 	}
+	if strings.Contains(args, "audiotoolbox") {
+		t.Errorf("the decoder plays the sound itself:\n%s", args)
+	}
 
-	args = strings.Join(ffmpegArgs(Stream{Video: "AV"}, 0, 100, 360), " ")
-	if strings.Contains(args, "-ss") || strings.Count(args, "-i AV") != 2 || !strings.Contains(args, "-map 0:v:0") || !strings.Contains(args, "-map 1:a:0") ||
-		!strings.Contains(args, "scale=640:360:") {
+	args = strings.Join(ffmpegArgs(Stream{Video: "AV"}, 0, 100, 360, false), " ")
+	if strings.Count(args, "-ss") != 1 || !strings.Contains(args, "-ss 0.25 -i AV") || strings.Count(args, "-i AV") != 2 ||
+		!strings.Contains(args, "-map 0:v:0") || !strings.Contains(args, "-map 1:a:0") || !strings.Contains(args, "scale=640:360:") {
 		t.Errorf("combined stream from the start, opened once per kind:\n%s", args)
+	}
+
+	args = strings.Join(ffmpegArgs(Stream{Video: "L"}, 0, 100, 360, true), " ")
+	if strings.Contains(args, "-ss") {
+		t.Errorf("live stream read ahead:\n%s", args)
+	}
+
+	sink := strings.Join(sinkArgs(), " ")
+	if !strings.Contains(sink, "-f s16le -ar 48000 -ac 2 -i pipe:0") || !strings.Contains(sink, "-f audiotoolbox") {
+		t.Errorf("sink args: %s", sink)
 	}
 }
 

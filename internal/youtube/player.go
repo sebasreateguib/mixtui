@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -200,7 +201,7 @@ func (p *Player) SetQuality(q Quality) {
 
 // start runs ffmpeg from p.offset. It is called with p.mu held.
 func (p *Player) start() error {
-	proc, err := startProcess(p.stream, p.offset, p.volume, p.quality)
+	proc, err := startProcess(p.stream, p.offset, p.volume, p.quality, p.video.Live)
 	if err != nil {
 		p.state = Stopped
 		return err
@@ -316,9 +317,11 @@ func (p *Player) send(e Event) {
 	}
 }
 
-// process is one run of ffmpeg.
+// process is one run of ffmpeg, and of the one that plays its sound (see
+// pump).
 type process struct {
 	cmd     *exec.Cmd
+	sink    *exec.Cmd
 	stdin   io.WriteCloser
 	stdout  io.ReadCloser
 	stderr  *tailBuffer
@@ -331,29 +334,60 @@ func (pr *process) frameBytes() int {
 	return w * h * 3
 }
 
-func startProcess(s Stream, from float64, volume int, q Quality) (*process, error) {
-	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume, q)...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
+func startProcess(s Stream, from float64, volume int, q Quality, live bool) (*process, error) {
 	stderr := &tailBuffer{max: 2048}
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
+	sink := newSink(stderr)
+	sinkIn, err := sink.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := sink.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, errors.New("ffmpeg is not installed: brew install ffmpeg")
 		}
 		return nil, err
 	}
-	return &process{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, quality: q}, nil
+	fail := func(err error) (*process, error) {
+		_ = sinkIn.Close()
+		_ = sink.Process.Kill()
+		_ = sink.Wait()
+		return nil, err
+	}
+
+	// The sound comes out of ffmpeg on file descriptor 3.
+	soundR, soundW, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume, q, live)...)
+	cmd.ExtraFiles = []*os.File{soundW}
+	cmd.Stderr = stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		soundR.Close()
+		soundW.Close()
+		return fail(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		soundR.Close()
+		soundW.Close()
+		return fail(err)
+	}
+	err = cmd.Start()
+	soundW.Close() // ffmpeg has its own copy
+	if err != nil {
+		soundR.Close()
+		return fail(err)
+	}
+	go pump(soundR, sinkIn)
+	return &process{cmd: cmd, sink: sink, stdin: stdin, stdout: stdout, stderr: stderr, quality: q}, nil
 }
 
 // ffmpegArgs reads the streams at their real speed, so that the frames arrive
-// in time with the audio, which goes to the default output device.
+// in time with the sound, which goes out on file descriptor 3 (see pump). The
+// sound is read audioLead ahead of the picture, as long as it waits on its
+// way to the output device. A live stream cannot be read ahead.
 //
 // When opening a stream takes a while, ffmpeg reads it 5% faster until it
 // catches up (-readrate_catchup), which would make the picture run ahead of
@@ -365,30 +399,34 @@ func startProcess(s Stream, from float64, volume int, q Quality) (*process, erro
 // sound. Its file stores about half a second of one, then of the other, and
 // an input is read in that order: from a single input, the frames would come
 // in bursts, most of them dropped (see artwork.Video.Frame).
-func ffmpegArgs(s Stream, from float64, volume int, q Quality) []string {
+func ffmpegArgs(s Stream, from float64, volume int, q Quality, live bool) []string {
 	args := []string{"-hide_banner", "-loglevel", "error"}
-	input := func(url string) {
+	input := func(url string, from float64) {
 		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-re", "-readrate_catchup", "1")
 		if from > 0 {
 			args = append(args, "-ss", strconv.FormatFloat(from, 'f', 2, 64))
 		}
 		args = append(args, "-i", url)
 	}
-	input(s.Video)
+	input(s.Video, from)
+	soundFrom := from
+	if !live {
+		soundFrom += audioLead.Seconds()
+	}
 	if s.Audio != "" {
-		input(s.Audio)
+		input(s.Audio, soundFrom)
 	} else {
-		input(s.Video)
+		input(s.Video, soundFrom)
 	}
 	// The frames keep the rate of the video, so that they come evenly: 24
 	// out of 30 would leave a gap every five.
 	w, h := q.Size()
 	scale := fmt.Sprintf("fps='min(source_fps,%d)',scale=%d:%d:force_original_aspect_ratio=decrease,pad=%[2]d:%[3]d:(ow-iw)/2:(oh-ih)/2:black,format=rgb24",
 		maxFrameRate, w, h)
-	return append(args,
-		"-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
-		"-map", "1:a:0", "-af", "volume="+gain(volume), "-f", "audiotoolbox", "-",
-	)
+	args = append(args, "-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
+		"-map", "1:a:0", "-af", "volume="+gain(volume))
+	args = append(args, audioFormat()...)
+	return append(args, "pipe:3")
 }
 
 // gain turns a 0-100 volume into the factor of ffmpeg's volume filter. The
@@ -406,11 +444,14 @@ func (pr *process) setVolume(volume int) {
 func (pr *process) kill() {
 	pr.killed.Store(true)
 	_ = pr.cmd.Process.Kill()
+	_ = pr.sink.Process.Kill()
 }
 
-// wait returns an error with ffmpeg's last message when it failed.
+// wait returns an error with ffmpeg's last message when it failed. The player
+// of the sound is left to play what it has, and waited for apart.
 func (pr *process) wait() error {
 	_ = pr.stdin.Close()
+	go func() { _ = pr.sink.Wait() }()
 	err := pr.cmd.Wait()
 	if err == nil || pr.killed.Load() {
 		return nil
