@@ -12,8 +12,11 @@
 
 A terminal player for macOS, built with Go, with two modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, and **YouTube**, to search and watch videos right in the terminal. Press `y` to switch between them.
 
+Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
+
 ![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat&logo=go)
 ![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey?style=flat&logo=apple)
+![Terminals](https://img.shields.io/badge/Works%20in-Ghostty%20%7C%20Kitty-8A2BE2?style=flat)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=flat)
 
 
@@ -98,7 +101,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 - **macOS** with the **Music** app (controlled through AppleScript)
 - **Go 1.24+** to build
-- A terminal with **true color** support (Ghostty, Kitty, iTerm2, Warp, etc.)
+- A terminal with **true color** support. **Ghostty** and **Kitty** are tested and support everything; others (iTerm2, Warp, etc.) work without the photo artwork and the video
 - **cava 1.0+** for the visualizer — optional, needs macOS 14.2+
 
 ```bash
