@@ -910,7 +910,7 @@ func (a App) View() string {
 	switch {
 	case full:
 		vis := panels.RenderVisualizerPanel(a.width, a.layout.bodyH, a.visLevels, a.visualizerNotice(),
-			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, true)
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, true, 0)
 		lines = a.fade(strings.Split(vis, "\n"))
 	case a.fullVideo() && !a.yt.anim.active:
 		full = true
@@ -923,8 +923,11 @@ func (a App) View() string {
 		lines = panels.Place(lines, a.fade(a.videoBoxLines(box, pic)), box.x, box.y, a.width)
 	}
 	if r := a.visRect(); a.visAnim.active && r.w >= 4 && r.h >= 2 {
+		// As many bars as where it goes: they stretch with the box, instead
+		// of being laid out again, and shaking, at every frame.
+		bars := panels.WideBars(a.visTarget().w)
 		vis := panels.RenderVisualizerPanel(r.w, r.h, a.visLevels, a.visualizerNotice(),
-			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, a.visFull)
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, a.visFull, bars)
 		lines = panels.Place(lines, a.fade(strings.Split(vis, "\n")), r.x, r.y, a.width)
 	}
 	withTrack := !a.layout.wide() || full
@@ -1021,6 +1024,7 @@ func (a App) columns() [][]string {
 			panels.VisualizerStyle(a.config.VisualizerStyle),
 			a.visScroll,
 			false,
+			0,
 		)
 		main = append(main, strings.Split(vis, "\n")...)
 	}

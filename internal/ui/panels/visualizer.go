@@ -56,12 +56,12 @@ var eighthBlocks = []rune(" ▁▂▃▄▅▆▇█")
 // renderVisualizer draws the Cava style: the same wide bars as the bar graph,
 // in the app's red accent, using the whole height since it has no frequency
 // labels.
-func renderVisualizer(levels []byte, width int, height int) string {
+func renderVisualizer(levels []byte, width, height, bars int) string {
 	if height <= 0 || width <= 0 {
 		return ""
 	}
 	red := string(theme.Accent)
-	return renderBars(levels, width, height, false, func(int) string { return red })
+	return renderBars(levels, width, height, bars, false, func(int) string { return red })
 }
 
 // vcell is one terminal cell of a canvas: a rune and its foreground colour
@@ -231,21 +231,40 @@ func freqLabel(i, n int) string {
 // renderBarGraph draws a bar chart: wide bars coloured by how loud they are (a
 // sunset from violet through pink to the app's red accent and orange peaks),
 // with the frequency of each underneath.
-func renderBarGraph(levels []byte, width, height int) string {
+func renderBarGraph(levels []byte, width, height, bars int) string {
 	stops := []string{"#7B5BE6", "#D6409F", string(theme.Accent), "#FF9A3D"}
-	return renderBars(levels, width, height, true, func(level int) string {
+	return renderBars(levels, width, height, bars, true, func(level int) string {
 		return gradient(stops, float64(level)/255)
 	})
+}
+
+const wideBarW, wideBarGap = 4, 1
+
+// wideBars is how many wide bars fit in width cells.
+func wideBars(width int) int { return (width + wideBarGap) / (wideBarW + wideBarGap) }
+
+// WideBars returns how many wide bars the Cava and bar graph styles draw in a
+// visualizer panel of that width.
+func WideBars(width int) int {
+	inner, _ := visualizerInnerSize(width, 0)
+	return max(0, wideBars(inner))
 }
 
 // renderBars draws wide bars (4 cells, 1 apart, centred) with eighth-block
 // tops, each the loudest of the levels that fall into it and coloured by
 // colorOf(level). With labels, the last row names the frequency of each bar;
 // without, the bars use the whole height.
-func renderBars(levels []byte, width, height int, labels bool, colorOf func(level int) string) string {
+//
+// bars, when above 0, is how many to draw whatever the width: they stretch
+// or shrink to fill it. A panel growing or shrinking keeps the same bars, each
+// on the same frequencies, instead of laying them out again at every size.
+func renderBars(levels []byte, width, height, bars int, labels bool, colorOf func(level int) string) string {
 	cv := newCanvas(width, height)
-	const barW, gap = 4, 1
-	n := (width + gap) / (barW + gap)
+	const barW, gap = wideBarW, wideBarGap
+	n := wideBars(width)
+	if bars > 0 && bars != n {
+		return renderStretchedBars(cv, levels, bars, labels, colorOf)
+	}
 	if n < 1 || labels && height < 3 {
 		// Too narrow for wide bars, or no room for labels: plain bars.
 		drawBars(cv, 0, 0, width, height, levels, 3, 1, func(_, _, level int) string {
@@ -272,6 +291,41 @@ func renderBars(levels []byte, width, height int, labels bool, colorOf func(leve
 		if labels {
 			freq := freqLabel(i, n)
 			cv.text(x0+(barW-len(freq))/2, height-1, freq, "#7D838B")
+		}
+	}
+	return cv.String()
+}
+
+// renderStretchedBars draws n bars across the canvas, each as wide as its
+// share of it, 1 cell apart while they have room for it.
+func renderStretchedBars(cv *vcanvas, levels []byte, n int, labels bool, colorOf func(level int) string) string {
+	width, height := cv.w, cv.h
+	labels = labels && height >= 3
+	barsH := height
+	if labels {
+		barsH--
+	}
+	slot := float64(width+wideBarGap) / float64(n)
+	gap := 0
+	if slot >= 3 {
+		gap = wideBarGap
+	}
+	for i := range n {
+		x0, x1 := int(float64(i)*slot), int(float64(i+1)*slot)-gap
+		if x1 <= x0 {
+			x1 = x0 + 1
+		}
+		level := groupLevel(levels, i, n)
+		color := colorOf(level)
+		units := level * barsH * 8 / 255
+		for y := range barsH {
+			blk := eighthBlocks[clampInt(units-(barsH-1-y)*8, 0, 8)]
+			for x := x0; x < x1; x++ {
+				cv.set(x, y, blk, color)
+			}
+		}
+		if freq := freqLabel(i, n); labels && x1-x0 >= len(freq) {
+			cv.text(x0+(x1-x0-len(freq))/2, height-1, freq, "#7D838B")
 		}
 	}
 	return cv.String()
@@ -817,11 +871,12 @@ func VisualizerBars(width int) int {
 const OutrunScrollPerSec = 0.55
 
 // renderStyle draws one style into a width x height area. scroll is how far
-// the animated styles have moved, see OutrunScrollPerSec.
-func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll float64) string {
+// the animated styles have moved, see OutrunScrollPerSec. bars, when above 0,
+// is how many wide bars the Cava and bar graph styles draw, see renderBars.
+func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll float64, bars int) string {
 	switch style {
 	case VisualizerBarGraph:
-		return renderBarGraph(levels, width, height)
+		return renderBarGraph(levels, width, height, bars)
 	case VisualizerHeadUnit:
 		return renderHeadUnit(levels, width, height)
 	case VisualizerWinamp:
@@ -833,12 +888,15 @@ func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll
 	case VisualizerRackEQ:
 		return renderRackEQ(levels, width, height)
 	default:
-		return renderVisualizer(levels, width, height)
+		return renderVisualizer(levels, width, height, bars)
 	}
 }
 
 // RenderVisualizerPanel draws the selected style, or notice in its place.
-func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, scroll float64, full bool) string {
+//
+// bars, when above 0, keeps the count of wide bars while the panel changes
+// size, see renderBars.
+func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, scroll float64, full bool, bars int) string {
 	if !IsVisualizerStyle(string(style)) {
 		style = VisualizerCava
 	}
@@ -852,9 +910,9 @@ func RenderVisualizerPanel(width, height int, levels []byte, notice string, styl
 	}
 	if style == VisualizerOutrun {
 		// It paints its own background, which goes from border to border.
-		return frame.Render(width, height, strings.Split(renderStyle(style, levels, width-2, innerHeight, scroll), "\n"))
+		return frame.Render(width, height, strings.Split(renderStyle(style, levels, width-2, innerHeight, scroll, bars), "\n"))
 	}
-	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, scroll), "\n")
+	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, scroll, bars), "\n")
 	for i, l := range lines {
 		lines[i] = " " + l
 	}
