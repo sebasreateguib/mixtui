@@ -76,6 +76,39 @@ func TestVisualizerStylesLookDifferent(t *testing.T) {
 	}
 }
 
+// Cava draws the bar graph's wide bars, without its frequency labels.
+func TestCavaLooksLikeBarGraphWithoutNumbers(t *testing.T) {
+	levels := []byte{10, 70, 180, 255, 120, 35, 200, 80, 140, 20, 220, 90}
+	const w, h = 60, 8
+	cava := renderStyle(VisualizerCava, levels, w, h, 0)
+	lines := strings.Split(cava, "\n")
+	if len(lines) != h {
+		t.Fatalf("got %d rows, want %d", len(lines), h)
+	}
+	for i, line := range lines {
+		if got := ansi.StringWidth(line); got != w {
+			t.Errorf("row %d has width %d, want %d", i, got, w)
+		}
+	}
+	plain := ansi.Strip(cava)
+	if strings.ContainsAny(plain, "0123456789k") {
+		t.Errorf("cava shows labels:\n%s", plain)
+	}
+	if !strings.Contains(plain, "████") {
+		t.Errorf("cava does not draw wide bars:\n%s", plain)
+	}
+
+	// Same bars as the bar graph: its rows above the labels match cava's
+	// once both have the same height for the bars.
+	graph := strings.Split(ansi.Strip(renderStyle(VisualizerBarGraph, levels, w, h+1, 0)), "\n")
+	if got := strings.Join(graph[:h], "\n"); got != plain {
+		t.Errorf("cava bars differ from the bar graph's:\ncava:\n%s\nbar graph:\n%s", plain, got)
+	}
+	if !strings.ContainsAny(graph[h], "0123456789") {
+		t.Errorf("bar graph lost its frequency labels: %q", graph[h])
+	}
+}
+
 func TestVisualizerStylesHandleNoAudioAndTinySizes(t *testing.T) {
 	for _, style := range visualizerStyles {
 		for _, levels := range [][]byte{nil, {0, 0, 0}, {255}} {

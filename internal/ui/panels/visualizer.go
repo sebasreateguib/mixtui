@@ -53,28 +53,15 @@ func NextVisualizerStyle(style string) VisualizerStyle {
 
 var eighthBlocks = []rune(" ▁▂▃▄▅▆▇█")
 
-// renderVisualizer draws one column per bar level (0-255), growing from the
-// bottom, with a blank column between bars.
+// renderVisualizer draws the Cava style: the same wide bars as the bar graph,
+// in the app's red accent, using the whole height since it has no frequency
+// labels.
 func renderVisualizer(levels []byte, width int, height int) string {
 	if height <= 0 || width <= 0 {
 		return ""
 	}
-	style := lipgloss.NewStyle().Foreground(lipgloss.Color("#FA243C"))
-	bars := (width + 1) / 2
-
-	rows := make([]string, height)
-	for y := range rows {
-		row := []rune(strings.Repeat(" ", width))
-		base := (height - 1 - y) * 8
-		for i := 0; i < bars && len(levels) > 0; i++ {
-			// Spread levels over the columns: the counts only differ while
-			// cava restarts after a resize, or on extremely wide terminals.
-			h := int(levels[i*len(levels)/bars]) * height * 8 / 255
-			row[i*2] = eighthBlocks[max(0, min(8, h-base))]
-		}
-		rows[y] = style.Render(string(row))
-	}
-	return strings.Join(rows, "\n")
+	red := string(theme.Accent)
+	return renderBars(levels, width, height, false, func(int) string { return red })
 }
 
 // vcell is one terminal cell of a canvas: a rune and its foreground colour
@@ -246,21 +233,34 @@ func freqLabel(i, n int) string {
 // with the frequency of each underneath.
 func renderBarGraph(levels []byte, width, height int) string {
 	stops := []string{"#7B5BE6", "#D6409F", string(theme.Accent), "#FF9A3D"}
+	return renderBars(levels, width, height, true, func(level int) string {
+		return gradient(stops, float64(level)/255)
+	})
+}
+
+// renderBars draws wide bars (4 cells, 1 apart, centred) with eighth-block
+// tops, each the loudest of the levels that fall into it and coloured by
+// colorOf(level). With labels, the last row names the frequency of each bar;
+// without, the bars use the whole height.
+func renderBars(levels []byte, width, height int, labels bool, colorOf func(level int) string) string {
 	cv := newCanvas(width, height)
 	const barW, gap = 4, 1
 	n := (width + gap) / (barW + gap)
-	if n < 1 || height < 3 {
-		// No room for labels: plain bars.
+	if n < 1 || labels && height < 3 {
+		// Too narrow for wide bars, or no room for labels: plain bars.
 		drawBars(cv, 0, 0, width, height, levels, 3, 1, func(_, _, level int) string {
-			return gradient(stops, float64(level)/255)
+			return colorOf(level)
 		})
 		return cv.String()
 	}
 	off := (width - (n*(barW+gap) - gap)) / 2
-	barsH := height - 1 // the last row is for the frequencies
+	barsH := height
+	if labels {
+		barsH-- // the last row is for the frequencies
+	}
 	for i := range n {
 		level := groupLevel(levels, i, n)
-		color := gradient(stops, float64(level)/255)
+		color := colorOf(level)
 		x0 := off + i*(barW+gap)
 		units := level * barsH * 8 / 255
 		for y := range barsH {
@@ -269,8 +269,10 @@ func renderBarGraph(levels []byte, width, height int) string {
 				cv.set(x0+k, y, blk, color)
 			}
 		}
-		freq := freqLabel(i, n)
-		cv.text(x0+(barW-len(freq))/2, height-1, freq, "#7D838B")
+		if labels {
+			freq := freqLabel(i, n)
+			cv.text(x0+(barW-len(freq))/2, height-1, freq, "#7D838B")
+		}
 	}
 	return cv.String()
 }
