@@ -644,7 +644,7 @@ func (a App) videoRect() (box, pic rect) {
 		return box, pic
 	}
 	e := easeOut(a.yt.anim.p)
-	box = mixRect(a.yt.anim.from, box, e)
+	box = mixRect(a.yt.anim.from, box, e).clip(a.width, a.layout.bodyH)
 	pic = mixRect(a.yt.anim.fromPic, pic, e)
 	pic.x, pic.y = max(pic.x, box.x), max(pic.y, box.y)
 	pic.w = max(0, min(pic.w, box.x+box.w-pic.x))

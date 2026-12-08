@@ -410,6 +410,12 @@ type visTransition struct {
 // rect is an area of the body, in cells.
 type rect struct{ x, y, w, h int }
 
+// clip cuts r to the area of w x h cells from the top left corner.
+func (r rect) clip(w, h int) rect {
+	x, y := clamp(r.x, 0, w), clamp(r.y, 0, h)
+	return rect{x, y, clamp(r.w, 0, w-x), clamp(r.h, 0, h-y)}
+}
+
 type visAnimMsg time.Time
 
 const visAnimDuration = 280 * time.Millisecond
@@ -452,7 +458,8 @@ func (a App) visRect() rect {
 	if !a.visAnim.active {
 		return to
 	}
-	return mixRect(a.visAnim.from, to, easeOut(a.visAnim.p))
+	// Cut to the body: it never goes past the edges of the terminal.
+	return mixRect(a.visAnim.from, to, easeOut(a.visAnim.p)).clip(a.width, a.layout.bodyH)
 }
 
 // easeOut turns the progress of a transition into how far it has gone: fast
@@ -691,8 +698,15 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.width, a.height = msg.Width, msg.Height
 		a.cellRatio = cellRatio()
+		// A transition began at the old size: it ends where it was going.
+		a.visAnim = visTransition{}
+		videoMoved := a.yt.anim.active
+		a.yt.anim = videoTransition{}
 		a.relayout()
 		a.resizeVisualizer()
+		if videoMoved {
+			a.raiseVideoQuality()
+		}
 
 	case visualizerMsg:
 		a.updateVisualizer(cava.Event(msg))
