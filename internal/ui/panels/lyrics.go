@@ -11,8 +11,8 @@ import (
 // lyricsPause stands for a line without words, a pause in the singing.
 const lyricsPause = "♪"
 
-// LyricsView is the lyrics of the track that plays, shown in place of the
-// tracks. Synced lyrics follow the song: the line being sung is highlighted in
+// LyricsView is the lyrics of the track that plays, shown in place of Up
+// Next. Synced lyrics follow the song: the line being sung is highlighted in
 // the middle of the panel. Plain lyrics scroll from Top.
 type LyricsView struct {
 	Track   string // name of the track, in the title
@@ -58,7 +58,7 @@ func LyricsMaxTop(lines []string, width, height int) int {
 
 // Render draws the panel with exactly width x height cells.
 func (v LyricsView) Render(width, height int) string {
-	frame := Frame{Key: "4", Title: "Lyrics", Focused: v.Focused}
+	frame := Frame{Key: "5", Title: "Lyrics", Focused: v.Focused}
 	if v.Track != "" {
 		frame.Title += " · " + v.Track
 	}

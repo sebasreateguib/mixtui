@@ -91,7 +91,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 ### Both modes
 
-- **Lyrics** — press `L` and the lyrics of the song take the place of the tracks (or of the YouTube results). Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
+- **Lyrics** — press `L` and the lyrics of the song take the place of Up Next; `L` again brings Up Next back. Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
 - **Seek with the mouse** — click or drag the progress bar to restart or jump to any moment
 - **Volume control** — in steps of 5 %
 - **Adapts to the terminal** — from 60×16 cells up
@@ -198,7 +198,7 @@ Press `?` in the player to see them all.
 | Key | Action |
 |-----|--------|
 | `/` | Search the library |
-| `L` | Lyrics in place of the tracks / back (`↑` `↓` scroll plain lyrics) |
+| `L` | Switch Up Next / lyrics (`↑` `↓` scroll plain lyrics while focused) |
 | `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
 | `v` | Next visualizer style |
 | `z` / `Esc` | Visualizer full screen / back |

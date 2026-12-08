@@ -138,7 +138,7 @@ func renderHeatBar(heat models.Heatmap, head, width int) string {
 type hint struct{ action, key string }
 
 // hintsFor returns the hints for the focused panel. lyrics is whether the
-// focused panel is the lyrics, in place of the tracks.
+// focused panel is the lyrics, in place of Up Next.
 func hintsFor(focus panel, youtube, filtering, lyrics bool) []hint {
 	if filtering {
 		first := hint{"Play", "enter"}

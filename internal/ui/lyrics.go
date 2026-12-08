@@ -16,8 +16,8 @@ import (
 const lyricsTimeout = 30 * time.Second
 
 // lyricsState is the lyrics of the track that plays, shown with L in place of
-// the tracks, or of the YouTube results. They are looked for only while they
-// are shown, and kept by the client for each track.
+// Up Next. They are looked for only while they are shown, and kept by the
+// client for each track.
 type lyricsState struct {
 	on     bool
 	client *lyrics.Client
@@ -39,7 +39,7 @@ type lyricsMsg struct {
 	err    error
 }
 
-// toggleLyrics shows the lyrics in place of the tracks, or back.
+// toggleLyrics shows the lyrics in place of Up Next, or back.
 func (a *App) toggleLyrics() tea.Cmd {
 	a.lyrics.on = !a.lyrics.on
 	a.lyrics.rev++
@@ -48,19 +48,12 @@ func (a *App) toggleLyrics() tea.Cmd {
 	}
 	// Looked for again: the last try may have failed.
 	a.lyrics.checked, a.lyrics.key = false, ""
-	if a.queueInMain() {
-		a.focus = panelTracks
+	if !a.layout.wide() && a.focus != panelQueue {
+		// Up Next, and so the lyrics, is only shown while it has the focus.
+		a.focus = panelQueue
 		a.relayout()
 	}
 	return a.syncLyrics()
-}
-
-// hideLyrics shows the tracks again, for the keys that act on them.
-func (a *App) hideLyrics() {
-	if a.lyrics.on {
-		a.lyrics.on = false
-		a.lyrics.rev++
-	}
 }
 
 // lyricsQuery is the song the lyrics of track are looked for as.
@@ -139,19 +132,14 @@ func (a *App) receiveLyrics(msg lyricsMsg) {
 	a.lyrics.rev++
 }
 
-// lyricsShown reports whether the lyrics take the place of the tracks.
+// lyricsShown reports whether the lyrics are on screen, in place of Up Next.
 func (a App) lyricsShown() bool {
-	return a.lyrics.on && !a.queueInMain() && !a.layout.tooSmall()
+	return a.lyrics.on && !a.layout.tooSmall() && (a.layout.wide() || a.queueInMain())
 }
 
-// lyricsSize is the size of the lyrics panel.
+// lyricsSize is the size of the lyrics panel: that of Up Next.
 func (a App) lyricsSize() (width, height int) {
-	l := a.layout
-	if a.yt.on {
-		videoH, _, _ := a.videoArea()
-		return l.mainW, l.bodyH - videoH
-	}
-	return l.mainW, l.tracksH
+	return a.layout.queueSize()
 }
 
 // lyricsPosition is where the song is now. Music is only asked every second
@@ -213,7 +201,7 @@ func (a App) lyricsView(current int) panels.LyricsView {
 	s := a.lyrics
 	v := panels.LyricsView{
 		Track:   s.track.Name,
-		Focused: a.focus == panelTracks,
+		Focused: a.focus == panelQueue,
 		Current: current,
 		Top:     s.top,
 		Source:  s.lyrics.Source,
@@ -245,7 +233,7 @@ func (a App) lyricsView(current int) panels.LyricsView {
 // being sung changes, not every frame.
 func (a App) lyricsLines(width, height int) []string {
 	current := a.currentLyricsLine()
-	key := lyricsKey{width, height, a.lyrics.rev, current, a.focus == panelTracks}
+	key := lyricsKey{width, height, a.lyrics.rev, current, a.focus == panelQueue}
 	return a.cache.lyrics.get(key, func() []string {
 		return fitLines(a.lyricsView(current).Render(width, height), width, height)
 	})

@@ -36,14 +36,29 @@ func TestLyricsFollowTheSong(t *testing.T) {
 			t.Errorf("the screen does not show %q", want)
 		}
 	}
-	// The tracks are hidden, and come back with L.
-	const tracks = "Tracks - All Songs"
-	if strings.Contains(view, tracks) {
-		t.Error("the tracks are still shown")
+	// The lyrics take the place of Up Next, and the tracks stay.
+	const tracks, upNext = "Tracks - All Songs", "Up Next"
+	if !strings.Contains(view, tracks) {
+		t.Error("the tracks are hidden")
+	}
+	if strings.Contains(view, upNext) {
+		t.Error("Up Next is still shown")
 	}
 	a = send(t, a, press("L"))
-	if a.lyrics.on || !strings.Contains(ansi.Strip(a.View()), tracks) {
-		t.Error("L did not hide the lyrics")
+	if view := ansi.Strip(a.View()); a.lyrics.on || !strings.Contains(view, upNext) {
+		t.Error("L did not bring Up Next back")
+	}
+}
+
+// On narrow terminals Up Next is only shown while focused: L focuses it.
+func TestLyricsOnNarrowTerminals(t *testing.T) {
+	a := send(t, filledApp(t), tea.WindowSizeMsg{Width: 90, Height: 30})
+	a = withLyrics(t, a, lyrics.FromText(testLRC, "", "x"), nil)
+	if a.focus != panelQueue || !a.lyricsShown() {
+		t.Fatalf("focus %v, shown %v", a.focus, a.lyricsShown())
+	}
+	if view := ansi.Strip(a.View()); !strings.Contains(view, "Second line") {
+		t.Error("the lyrics are not on screen")
 	}
 }
 
@@ -76,7 +91,7 @@ func TestPlainLyricsScroll(t *testing.T) {
 		verses = append(verses, "verse "+strings.Repeat("la ", i%7))
 	}
 	a := withLyrics(t, filledApp(t), lyrics.FromText("", strings.Join(verses, "\n"), "x"), nil)
-	a = send(t, a, press("4"), press("down"), press("down"))
+	a = send(t, a, press("5"), press("down"), press("down"))
 	if a.lyrics.top != 2 {
 		t.Errorf("top %d after two downs", a.lyrics.top)
 	}
@@ -91,12 +106,12 @@ func TestPlainLyricsScroll(t *testing.T) {
 	}
 }
 
-// Opening a list shows its tracks, in place of the lyrics.
-func TestOpeningAListHidesTheLyrics(t *testing.T) {
+// Opening a list shows its tracks, and the lyrics stay in place of Up Next.
+func TestOpeningAListKeepsTheLyrics(t *testing.T) {
 	a := withLyrics(t, filledApp(t), lyrics.FromText(testLRC, "", "x"), nil)
 	a = send(t, a, press("1"), press("enter"))
-	if a.lyrics.on {
-		t.Error("the lyrics are still shown")
+	if !a.lyricsShown() {
+		t.Error("the lyrics were hidden")
 	}
 }
 
@@ -141,7 +156,7 @@ func TestLyricsCacheIsNeverStale(t *testing.T) {
 	check("received")
 	a = send(t, a, nowPlayingMsg{Track: a.nowPlaying.Track, State: a.nowPlaying.State, Position: 45, Volume: 70})
 	check("next line")
-	a = send(t, a, press("5"))
+	a = send(t, a, press("4"))
 	check("unfocused")
 	a = send(t, a, tea.WindowSizeMsg{Width: 90, Height: 30})
 	check("resized")

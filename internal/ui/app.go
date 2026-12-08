@@ -922,7 +922,7 @@ func (a App) View() string {
 	}
 	brandText := encryptedLabel(label, a.tick)
 	filtering := a.filteringSearches() || a.filteringTracks()
-	lyricsFocused := a.lyricsShown() && a.focus == panelTracks
+	lyricsFocused := a.lyricsShown() && a.focus == panelQueue
 	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused}, func() []string {
 		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused), a.width, bottomHeight)
 	}))...)
@@ -965,6 +965,9 @@ func (a App) columns() [][]string {
 
 	queueW, queueH := l.queueSize()
 	queue := func() []string {
+		if a.lyrics.on {
+			return a.lyricsLines(queueW, queueH)
+		}
 		cache, panel := &a.cache.queue, &a.queue
 		if a.ytActive() {
 			cache, panel = &a.cache.ytQueue, &a.yt.upNext
@@ -981,27 +984,18 @@ func (a App) columns() [][]string {
 		videoH, cols, rows := a.videoArea()
 		main := a.videoPanel(videoH, cols, rows)
 		listH := l.bodyH - videoH
-		if a.lyrics.on {
-			main = append(main, a.lyricsLines(l.mainW, listH)...)
-		} else {
-			main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
-				return fitLines(a.yt.list.View(), l.mainW, listH)
-			})...)
-		}
+		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
+			return fitLines(a.yt.list.View(), l.mainW, listH)
+		})...)
 		if !l.wide() {
 			return [][]string{a.fade(left), a.fade(main)}
 		}
 		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
 	}
 
-	var main []string
-	if a.lyrics.on {
-		main = slices.Clone(a.lyricsLines(l.mainW, l.tracksH))
-	} else {
-		main = slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
-			return fitLines(a.tracks.View(), l.mainW, l.tracksH)
-		}))
-	}
+	main := slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
+		return fitLines(a.tracks.View(), l.mainW, l.tracksH)
+	}))
 	if l.visH > 0 {
 		vis := panels.RenderVisualizerPanel(
 			l.mainW,
