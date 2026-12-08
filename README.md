@@ -1,12 +1,11 @@
 # mixtui — a terminal player for Apple Music and YouTube on macOS
 
 ```text
-███╗   ███╗██╗██╗  ██╗████████╗██╗   ██╗██╗
-████╗ ████║██║╚██╗██╔╝╚══██╔══╝██║   ██║██║
-██╔████╔██║██║ ╚███╔╝    ██║   ██║   ██║██║
-██║╚██╔╝██║██║ ██╔██╗    ██║   ██║   ██║██║
-██║ ╚═╝ ██║██║██╔╝ ██╗   ██║   ╚██████╔╝██║
-╚═╝     ╚═╝╚═╝╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚═╝
+              _      __        _
+   ____ ___  (_)  __/ /___  __(_)
+  / __ `__ \/ / |/_/ __/ / / / /
+ / / / / / / />  </ /_/ /_/ / /
+/_/ /_/ /_/_/_/|_|\__/\__,_/_/
 ```
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
