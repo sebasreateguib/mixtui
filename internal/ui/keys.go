@@ -42,6 +42,7 @@ var helpBindings = []panels.Binding{
 	{},
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
+	{Key: "L", Text: "Lyrics in place of the tracks / back"},
 	{Key: "i", Text: "Artwork: pixelated / photo"},
 	{Key: "v / V", Text: "Next visualizer style"},
 	{Key: "z", Text: "Visualizer full screen / back (also esc)"},
@@ -108,11 +109,14 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			return a.toggleFullVideo(true)
 		}
 		return a.toggleFullVisualizer(true)
+	case "L":
+		return a.toggleLyrics()
 	case "f":
 		switch {
 		case a.yt.on && a.focus == ytSearches:
 			return a.filterSearches()
 		case !a.yt.on && a.focus == panelTracks:
+			a.hideLyrics()
 			a.filterTracks()
 		}
 		return nil
@@ -153,6 +157,7 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "enter":
 		return a.open()
 	case "c":
+		a.hideLyrics() // the list shows where the track is
 		if a.yt.on {
 			if a.yt.list.SelectCurrent() {
 				return a.focusPanel(panelTracks)
@@ -217,6 +222,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	switch a.focus {
 	case panelTracks:
+		if a.lyricsShown() {
+			a.scrollLyrics(key)
+			return nil
+		}
 		if a.yt.on {
 			a.yt.list.HandleKey(key)
 			return nil
@@ -251,6 +260,7 @@ func (a *App) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		a.popup = popupNone
 		a.search.Close()
+		a.hideLyrics() // the results take their place
 		if a.yt.on {
 			return a.searchYouTube(query)
 		}
@@ -267,6 +277,7 @@ func (a *App) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 func (a *App) open() tea.Cmd {
 	switch {
 	case a.focus < sideLists && a.yt.on:
+		a.hideLyrics() // the results of the search take their place
 		return a.ytOpen()
 
 	case a.focus < sideLists:
@@ -274,9 +285,13 @@ func (a *App) open() tea.Cmd {
 		if !ok {
 			return nil
 		}
+		a.hideLyrics() // the tracks take their place
 		// Do not wait for the preview: the tracks must match the selection.
 		cmd := a.showContext(ctx)
 		return tea.Batch(cmd, a.focusPanel(panelTracks))
+
+	case a.focus == panelTracks && a.lyricsShown():
+		return nil // the tracks are hidden
 
 	case a.focus == panelTracks && a.yt.on:
 		return a.playSelectedVideo()

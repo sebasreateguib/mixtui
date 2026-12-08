@@ -91,6 +91,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 ### Both modes
 
+- **Lyrics** — press `L` and the lyrics of the song take the place of the tracks (or of the YouTube results). Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
 - **Seek with the mouse** — click or drag the progress bar to restart or jump to any moment
 - **Volume control** — in steps of 5 %
 - **Adapts to the terminal** — from 60×16 cells up
@@ -197,6 +198,7 @@ Press `?` in the player to see them all.
 | Key | Action |
 |-----|--------|
 | `/` | Search the library |
+| `L` | Lyrics in place of the tracks / back (`↑` `↓` scroll plain lyrics) |
 | `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
 | `v` | Next visualizer style |
 | `z` / `Esc` | Visualizer full screen / back |
@@ -271,6 +273,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── artwork/             # Real album art and video frames (Kitty graphics protocol)
     ├── cava/                # cava child process (real audio levels)
     ├── config/              # Saved preferences and the list being played
+    ├── lyrics/              # Lyrics from LRCLIB, LRC parsing, title cleaning
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
     ├── tempfile/            # Temporary files, and cleanup of those a crash left
     ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), thumbnails
@@ -280,6 +283,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         ├── commands.go      # Calls to Music
         ├── playback.go      # Playback context, shuffle order and Up Next
         ├── seek.go          # Mouse: seeking and the wheel
+        ├── lyrics.go        # Lyrics panel: fetching and following the song
         ├── layout.go        # Panel sizing
         ├── statusbar.go     # Player bar and bottom line
         ├── viewcache.go     # Redraws only what changed

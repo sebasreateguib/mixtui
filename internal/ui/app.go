@@ -14,6 +14,7 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/cava"
 	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/lyrics"
 	"github.com/sebasreateguib/mixtui/internal/models"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
@@ -182,7 +183,8 @@ type App struct {
 	imagePath       string  // artwork uploaded, or being uploaded
 	cellRatio       float64 // height / width of a cell, for the video
 
-	yt ytState
+	yt     ytState
+	lyrics lyricsState
 }
 
 // NewApp creates the app. imagesSupported tells whether the terminal can show
@@ -216,6 +218,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 		imagesSupported: imagesSupported,
 		cellRatio:       cellRatio(),
 		yt:              newYTState(imagesSupported, frameFiles, history),
+		lyrics:          lyricsState{client: lyrics.NewClient()},
 	}
 	app.context = trackContext{kind: kindLibrary}
 	app.tracks.SetLoading(kindLibrary, app.context.title())
@@ -794,6 +797,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ytEventMsg:
 		cmds = append(cmds, a.receiveYTEvent(youtube.Event(msg)))
 
+	case lyricsMsg:
+		a.receiveLyrics(msg)
+
 	case tea.KeyMsg:
 		// Not in the return statement: it would copy a before the key changes it.
 		cmds = append(cmds, a.handleKey(msg))
@@ -808,6 +814,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	a.placeVideo() // a popup may have opened or closed
+
+	// The track may have changed.
+	cmds = append(cmds, a.syncLyrics())
 	return a, tea.Batch(cmds...)
 }
 
@@ -913,8 +922,9 @@ func (a App) View() string {
 	}
 	brandText := encryptedLabel(label, a.tick)
 	filtering := a.filteringSearches() || a.filteringTracks()
-	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering}, func() []string {
-		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering), a.width, bottomHeight)
+	lyricsFocused := a.lyricsShown() && a.focus == panelTracks
+	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused}, func() []string {
+		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused), a.width, bottomHeight)
 	}))...)
 
 	switch a.popup {
@@ -971,18 +981,27 @@ func (a App) columns() [][]string {
 		videoH, cols, rows := a.videoArea()
 		main := a.videoPanel(videoH, cols, rows)
 		listH := l.bodyH - videoH
-		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
-			return fitLines(a.yt.list.View(), l.mainW, listH)
-		})...)
+		if a.lyrics.on {
+			main = append(main, a.lyricsLines(l.mainW, listH)...)
+		} else {
+			main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
+				return fitLines(a.yt.list.View(), l.mainW, listH)
+			})...)
+		}
 		if !l.wide() {
 			return [][]string{a.fade(left), a.fade(main)}
 		}
 		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
 	}
 
-	main := slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
-		return fitLines(a.tracks.View(), l.mainW, l.tracksH)
-	}))
+	var main []string
+	if a.lyrics.on {
+		main = slices.Clone(a.lyricsLines(l.mainW, l.tracksH))
+	} else {
+		main = slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
+			return fitLines(a.tracks.View(), l.mainW, l.tracksH)
+		}))
+	}
 	if l.visH > 0 {
 		vis := panels.RenderVisualizerPanel(
 			l.mainW,

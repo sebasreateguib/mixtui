@@ -137,7 +137,9 @@ func renderHeatBar(heat models.Heatmap, head, width int) string {
 // hint is an action offered in the bottom line.
 type hint struct{ action, key string }
 
-func hintsFor(focus panel, youtube, filtering bool) []hint {
+// hintsFor returns the hints for the focused panel. lyrics is whether the
+// focused panel is the lyrics, in place of the tracks.
+func hintsFor(focus panel, youtube, filtering, lyrics bool) []hint {
 	if filtering {
 		first := hint{"Play", "enter"}
 		if youtube {
@@ -145,30 +147,40 @@ func hintsFor(focus panel, youtube, filtering bool) []hint {
 		}
 		return []hint{first, {"Move", "↑/↓"}, {"Clear filter", "esc"}}
 	}
+	var hints []hint
+	if lyrics {
+		hints = append(hints, hint{"Hide lyrics", "L"}, hint{"Scroll", "↑/↓"})
+	}
 	if youtube {
-		var hints []hint
-		if focus == ytSearches {
+		switch {
+		case lyrics:
+		case focus == ytSearches:
 			hints = append(hints, hint{"Search again", "enter"}, hint{"Filter", "f"})
-		} else {
+		default:
 			hints = append(hints, hint{"Play", "enter"})
 		}
-		return append(hints, hint{"Search YouTube", "/"}, hint{"Pause", "space"},
-			hint{"Stop video", "x"}, hint{"Apple Music", "y"}, hint{"Keybindings", "?"}, hint{"Quit", "q"})
+		hints = append(hints, hint{"Search YouTube", "/"}, hint{"Pause", "space"}, hint{"Stop video", "x"})
+		if !lyrics {
+			hints = append(hints, hint{"Lyrics", "L"})
+		}
+		return append(hints, hint{"Apple Music", "y"}, hint{"Keybindings", "?"}, hint{"Quit", "q"})
 	}
-	var hints []hint
-	switch focus {
-	case panelTracks:
+	switch {
+	case lyrics:
+	case focus == panelTracks:
 		hints = append(hints, hint{"Play", "enter"}, hint{"Filter", "f"})
-	case panelPlaylists, panelArtists, panelAlbums:
+	case focus == panelPlaylists, focus == panelArtists, focus == panelAlbums:
 		hints = append(hints, hint{"Open", "enter"})
 	}
-	return append(hints,
-		hint{"Pause", "space"}, hint{"Search", "/"}, hint{"Keybindings", "?"},
-		hint{"YouTube", "y"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
+	hints = append(hints, hint{"Pause", "space"}, hint{"Search", "/"}, hint{"Keybindings", "?"})
+	if !lyrics {
+		hints = append(hints, hint{"Lyrics", "L"})
+	}
+	return append(hints, hint{"YouTube", "y"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
 }
 
 // renderBottom draws the last line: the notice, or the main keys, and the brand.
-func renderBottom(width int, focus panel, notice, brandText string, youtube, filtering bool) string {
+func renderBottom(width int, focus panel, notice, brandText string, youtube, filtering, lyrics bool) string {
 	var left string
 	switch {
 	case notice != "":
@@ -176,7 +188,7 @@ func renderBottom(width int, focus panel, notice, brandText string, youtube, fil
 	default:
 		room := width - ansi.StringWidth(brandText) - 3
 		used := 0
-		for i, h := range hintsFor(focus, youtube, filtering) {
+		for i, h := range hintsFor(focus, youtube, filtering, lyrics) {
 			text := h.action + ": " + h.key
 			if i > 0 {
 				text = " | " + text

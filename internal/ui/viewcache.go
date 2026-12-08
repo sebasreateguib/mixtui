@@ -30,7 +30,7 @@ func (s *section) get(key any, render func() []string) []string {
 type viewCache struct {
 	sides                                     [sideLists]section
 	tracks, nowPlaying, queue, player, bottom section
-	ytList, ytQueue                           section
+	ytList, ytQueue, lyrics                   section
 	ytSides                                   [sideLists]section
 }
 
@@ -47,10 +47,16 @@ type playerKey struct {
 }
 
 type bottomKey struct {
-	width              int
-	focus              panel
-	notice, brandText  string
-	youtube, filtering bool
+	width                      int
+	focus                      panel
+	notice, brandText          string
+	youtube, filtering, lyrics bool
+}
+
+type lyricsKey struct {
+	width, height, revision int
+	current                 int // line being sung
+	focused                 bool
 }
 
 // fitLines splits s in lines exactly width cells wide. With a positive height

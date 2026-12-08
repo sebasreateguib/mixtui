@@ -521,3 +521,26 @@ end tell`, artworkCachePath)
 
 	return artworkCachePath
 }
+
+// --- Lyrics ---
+
+// GetCurrentLyrics returns the lyrics Music has for the current track, while
+// it is still the track called name. Music only has them for songs whose file
+// carries them; it returns "" for the others.
+func GetCurrentLyrics(name string) string {
+	out, err := run(fmt.Sprintf(`
+tell application "Music"
+	try
+		if player state is stopped then return ""
+		set t to current track
+		if name of t is not "%s" then return ""
+		return lyrics of t
+	on error
+		return ""
+	end try
+end tell`, escapeAppleScriptString(name)))
+	if err != nil {
+		return ""
+	}
+	return out
+}
