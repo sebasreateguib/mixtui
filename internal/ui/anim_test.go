@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/youtube"
 )
 
@@ -48,6 +49,27 @@ func TestVisualizerAnimationStaysInTheBody(t *testing.T) {
 			insideBody(t, a, a.visRect(), "visualizer")
 			checkScreen(t, a)
 		}
+	}
+}
+
+// Going full screen and back never asks cava for other bars: it would restart,
+// and the bars would freeze while it starts again.
+func TestFullVisualizerKeepsTheCavaBars(t *testing.T) {
+	a := filledApp(t)
+	bars := a.visualizerBars()
+	if bars <= panels.VisualizerBars(a.layout.mainW) {
+		t.Fatalf("%d bars: not enough for the full screen", bars)
+	}
+	for _, step := range []tea.Msg{press("z"), visAnimMsg(time.Now().Add(time.Second)), press("z"), press("z")} {
+		a = send(t, a, step)
+		if a.visAnim.active {
+			a.visAnim.start = time.Now().Add(-time.Second)
+			a = send(t, a, visAnimMsg(time.Now()))
+		}
+		if got := a.visualizerBars(); got != bars {
+			t.Fatalf("after %v: %d bars, was %d", step, got, bars)
+		}
+		checkScreen(t, a)
 	}
 }
 

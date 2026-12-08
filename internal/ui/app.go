@@ -387,7 +387,6 @@ func (a *App) toggleFullVisualizer(animate bool) tea.Cmd {
 	a.visFull = !a.visFull
 	if !animate || a.layout.tooSmall() || a.yt.on {
 		a.visAnim = visTransition{}
-		a.resizeVisualizer()
 		return nil
 	}
 	// Turned around halfway: it goes back from where it is.
@@ -432,7 +431,6 @@ func (a *App) stepVisAnim() tea.Cmd {
 	a.visAnim.p = min(1, float64(time.Since(a.visAnim.start))/float64(visAnimDuration))
 	if a.visAnim.p >= 1 {
 		a.visAnim = visTransition{}
-		a.resizeVisualizer() // cava restarts: only once it has stopped moving
 		return nil
 	}
 	return visAnimCmd()
@@ -475,13 +473,17 @@ func mixRect(from, to rect, e float64) rect {
 	return rect{mix(from.x, to.x), mix(from.y, to.y), mix(from.w, to.w), mix(from.h, to.h)}
 }
 
-// resizeVisualizer asks cava for as many bars as the visualizer shows.
+// visualizerBars is how many bars cava is asked for: as many as the
+// visualizer shows full screen. Its panel picks from them, so going full
+// screen and back never restarts cava, which would freeze the bars while it
+// starts again and then reset its sensitivity.
+func (a App) visualizerBars() int {
+	return panels.VisualizerBars(a.width)
+}
+
+// resizeVisualizer asks cava for the bars of the terminal's width.
 func (a *App) resizeVisualizer() {
-	width := a.layout.mainW
-	if a.fullVisualizer() {
-		width = a.width
-	}
-	a.visualizer.Resize(panels.VisualizerBars(width))
+	a.visualizer.Resize(a.visualizerBars())
 }
 
 // queueInMain reports whether Up Next replaces the tracks panel.
