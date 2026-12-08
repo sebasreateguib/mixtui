@@ -111,9 +111,10 @@ func (t *TrackList) selectIndex(index int) bool {
 	return false
 }
 
-// setRows leaves out the frame, the column titles and the line of the filter.
+// setRows leaves out the frame, the banner, the column titles and the line of
+// the filter.
 func (t *TrackList) setRows() {
-	rows := t.height - 3
+	rows := t.height - 3 - bannerHeight(t.width, t.height)
 	if t.Filtered() {
 		rows--
 	}
@@ -211,6 +212,10 @@ func (t *TrackList) View() string {
 	}
 	var lines []string
 	rows := t.height - 2
+	if b := bannerHeight(t.width, t.height); b > 0 {
+		lines = append(lines, renderBanner(inner)...)
+		rows -= b
+	}
 	if t.Filtered() {
 		lines = append(lines, FilterLine(t.filter, t.typing, inner))
 		rows--
