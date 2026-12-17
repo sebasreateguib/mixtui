@@ -90,8 +90,8 @@ func TestTrackListMakesRoomForTheBanner(t *testing.T) {
 		if len(lines) != height {
 			t.Fatalf("%s: view has %d lines, want %d", kind, len(lines), height)
 		}
-		if !strings.Contains(lines[1], banner[0]) || !strings.Contains(lines[6], banner[5]) {
-			t.Errorf("%s: banner not at the top:\n%s", kind, strings.Join(lines[:8], "\n"))
+		if strings.Trim(lines[1], "│ ▐") != "" || !strings.Contains(lines[1+bannerTop], banner[0]) || !strings.Contains(lines[6+bannerTop], banner[5]) {
+			t.Errorf("%s: banner not at the top:\n%s", kind, strings.Join(lines[:2+bannerRows], "\n"))
 		}
 		if strings.Contains(lines[1+bannerRows], "Song") || !strings.Contains(lines[2+bannerRows], "Song 001") {
 			t.Errorf("%s: tracks do not start below the banner and the column titles:\n%s", kind, strings.Join(lines, "\n"))
@@ -145,7 +145,7 @@ func TestFilterKeepsTheBanner(t *testing.T) {
 		t.Errorf("%d rows for tracks while filtering, want %d", tl.cur.rows, minRowsWithBanner)
 	}
 	lines := plainLines(tl.View())
-	if len(lines) != bannerMinHeight || !strings.Contains(lines[1], banner[0]) {
+	if len(lines) != bannerMinHeight || !strings.Contains(lines[1+bannerTop], banner[0]) {
 		t.Fatalf("banner gone while filtering:\n%s", strings.Join(lines, "\n"))
 	}
 	if got := len(visibleSongs(lines)); got != minRowsWithBanner {
@@ -155,7 +155,7 @@ func TestFilterKeepsTheBanner(t *testing.T) {
 
 func TestBannerIsCentered(t *testing.T) {
 	const inner = 61
-	for i, l := range renderBanner(inner)[:len(banner)] {
+	for i, l := range renderBanner(inner)[bannerTop : bannerTop+len(banner)] {
 		plain := ansi.Strip(l)
 		if ansi.StringWidth(plain) != inner {
 			t.Fatalf("line %d is %d cells wide, want %d", i, ansi.StringWidth(plain), inner)

@@ -22,8 +22,11 @@ const (
 	bannerWidth = 43
 	// bannerPadding is the room left on each side of the banner.
 	bannerPadding = 1
-	// bannerRows is what the banner takes: its lines and a blank one below.
-	bannerRows = 6 + 1
+	// bannerTop is the blank lines between the frame and the banner.
+	bannerTop = 1
+	// bannerRows is what the banner takes: its lines, the blank ones above and
+	// a blank one below.
+	bannerRows = bannerTop + 6 + 1
 	// minRowsWithBanner is the fewest tracks that must still fit, even with
 	// the line of the filter, for the banner to be shown.
 	minRowsWithBanner = 6
@@ -43,10 +46,10 @@ func bannerHeight(width, height int) int {
 	return bannerRows
 }
 
-// renderBanner returns the lines of the banner centered in width cells: the
-// blocks in the accent color and their shadow dim.
+// renderBanner returns the lines of the banner centered in width cells, with
+// the blank ones around it: the blocks in the accent color and their shadow dim.
 func renderBanner(width int) []string {
-	lines := make([]string, 0, bannerRows)
+	lines := make([]string, bannerTop, bannerRows)
 	for _, l := range banner {
 		lines = append(lines, Center(Fit(shade(l), bannerWidth), width))
 	}
