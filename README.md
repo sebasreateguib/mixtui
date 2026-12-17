@@ -148,7 +148,7 @@ Or without keeping a binary:
 go run .
 ```
 
-If Music is closed, the player shows its logo while it opens Music in the background, with no window. If it is already open, you go straight in.
+If Music is closed, the player shows the MIXTUI banner while it opens Music in the background, with no window. If it is already open, you go straight in.
 
 <br/>
 
@@ -268,9 +268,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 ```
 .
 ├── main.go                  # Entry point
-├── splash.go                # Logo at startup, opens Music
-├── assets/
-│   └── am-ascii.txt         # Apple ASCII art
+├── splash.go                # Banner at startup, opens Music
 └── internal/
     ├── applescript/         # macOS AppleScript bridge (playback, library queries)
     ├── artwork/             # Real album art and video frames (Kitty graphics protocol)

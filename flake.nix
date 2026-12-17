@@ -16,10 +16,6 @@
           version = "unstable";
           src = ./.;
           vendorHash = "sha256-SMhllO87YlmySHroKfPq1pHb67CwHaZ3XMp3t983etc=";
-          postInstall = ''
-            mkdir -p $out/share/mixtui
-            cp -r assets $out/share/mixtui/
-          '';
           meta = with pkgs.lib; {
             description = "Terminal UI for Apple Music (macOS)";
             mainProgram = "mixtui";

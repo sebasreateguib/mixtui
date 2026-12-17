@@ -7,7 +7,7 @@ import (
 )
 
 // banner is the name of the app in the figlet font "ANSI Shadow", shown at the
-// top of the track list when there is room for it.
+// top of the track list when there is room for it, and while Music opens.
 var banner = []string{
 	"███╗   ███╗██╗██╗  ██╗████████╗██╗   ██╗██╗",
 	"████╗ ████║██║╚██╗██╔╝╚══██╔══╝██║   ██║██║",
@@ -46,12 +46,22 @@ func bannerHeight(width, height int) int {
 	return bannerRows
 }
 
+// Banner returns the lines of the banner, all as wide: the blocks in the accent
+// color and their shadow dim.
+func Banner() []string {
+	lines := make([]string, len(banner))
+	for i, l := range banner {
+		lines[i] = Fit(shade(l), bannerWidth)
+	}
+	return lines
+}
+
 // renderBanner returns the lines of the banner centered in width cells, with
-// the blank ones around it: the blocks in the accent color and their shadow dim.
+// the blank ones around it.
 func renderBanner(width int) []string {
 	lines := make([]string, bannerTop, bannerRows)
-	for _, l := range banner {
-		lines = append(lines, Center(Fit(shade(l), bannerWidth), width))
+	for _, l := range Banner() {
+		lines = append(lines, Center(l, width))
 	}
 	for len(lines) < bannerRows {
 		lines = append(lines, "")

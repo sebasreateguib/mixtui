@@ -8,12 +8,10 @@ import (
 	"math"
 	"os"
 	"strings"
-	"sync"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sebasreateguib/mixtui/assets"
 	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/models"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
@@ -164,15 +162,7 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 	track := n.nowPlaying.Track
 
 	if track.Name == "" {
-		lines := []string{""}
-		if logo := appleLogo(); n.height >= len(logo)+6 {
-			for _, l := range logo {
-				lines = append(lines, Center(theme.Red.Render(l), inner))
-			}
-			lines = append(lines, "")
-		}
-		lines = append(lines, Center(theme.Dim.Render("Nothing playing"), inner))
-		return frame.Render(n.width, n.height, fade(lines...))
+		return frame.Render(n.width, n.height, fade(message("Nothing playing", inner, n.height-2)...))
 	}
 
 	lines := []string{""}
@@ -249,28 +239,6 @@ func CompactCount(n int64) string {
 		}
 	}
 	return fmt.Sprintf("%d", n)
-}
-
-var (
-	appleLogoOnce  sync.Once
-	appleLogoLines []string
-)
-
-// appleLogo returns the ASCII logo as lines of equal width.
-func appleLogo() []string {
-	appleLogoOnce.Do(func() {
-		lines := strings.Split(strings.TrimRight(assets.Logo, "\n"), "\n")
-		width := 0
-		for i, l := range lines {
-			lines[i] = strings.TrimPrefix(l, "     ")
-			width = max(width, len(lines[i]))
-		}
-		for i := range lines {
-			lines[i] = Fit(lines[i], width)
-		}
-		appleLogoLines = lines
-	})
-	return appleLogoLines
 }
 
 // artworkRows returns the height, in cells, of a square charWidth cells wide.

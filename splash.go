@@ -11,31 +11,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sys/unix"
 
-	"github.com/sebasreateguib/mixtui/assets"
+	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 const (
-	appName = "mixtui"
-
-	// logoLineDelay draws the logo line by line.
-	logoLineDelay = 40 * time.Millisecond
+	// bannerLineDelay draws the banner line by line.
+	bannerLineDelay = 40 * time.Millisecond
 
 	// musicTimeout is how long Music may take to open its library.
 	musicTimeout = 20 * time.Second
-
-	red   = "\033[38;2;250;36;60m"
-	bold  = "\033[1m"
-	dim   = "\033[2m"
-	reset = "\033[0m"
 )
 
 func musicRunning() bool {
 	return exec.Command("pgrep", "-x", "Music").Run() == nil
 }
 
-// ensureMusic opens Music if it is closed, showing the logo meanwhile.
+// ensureMusic opens Music if it is closed, showing the banner meanwhile.
 func ensureMusic() error {
 	if musicRunning() {
 		return nil
@@ -88,46 +83,38 @@ func libraryReady(ctx context.Context) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
-// printSplash draws the logo, the name and status in the middle of the screen.
+// printSplash draws the banner and status in the middle of the screen, in the
+// colors of the theme.
 func printSplash(status string) {
-	lines := logoLines()
-	logoW := 0
-	for _, l := range lines {
-		logoW = max(logoW, len(l))
-	}
-
 	cols, rows := 80, 24
 	if ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ); err == nil && ws.Col > 0 && ws.Row > 0 {
 		cols, rows = int(ws.Col), int(ws.Row)
 	}
-	row := max(1, (rows-len(lines)-4)/2+1)
-	// put writes text, width cells wide, centered in the next row.
-	put := func(style, text string, width int) {
-		if row <= rows {
-			fmt.Printf("\033[%d;%dH%s%s%s", row, max(1, (cols-width)/2+1), style, text, reset)
-		}
+	fmt.Print("\033[H" + panels.Canvas(panels.Blank(cols, rows)))
+
+	banner := panels.Banner()
+	bannerW := ansi.StringWidth(banner[0])
+	if cols < bannerW || rows < len(banner)+2 {
+		banner = nil // only the status
+	}
+	height := 1
+	if banner != nil {
+		height += len(banner) + 1
+	}
+	row := max(1, (rows-height)/2+1)
+	// put writes text, already styled, centered in the next row.
+	put := func(text string) {
+		text = ansi.Truncate(text, cols, "…")
+		fmt.Printf("\033[%d;%dH%s", row, (cols-ansi.StringWidth(text))/2+1, panels.Canvas(text))
 		row++
 	}
 
-	for _, l := range lines {
-		put(red, l, logoW)
-		time.Sleep(logoLineDelay)
+	for _, l := range banner {
+		put(l)
+		time.Sleep(bannerLineDelay)
 	}
-	row++
-	put(bold, appName, len(appName))
-	row++
-	put(dim, status, len([]rune(status)))
-}
-
-// logoLines returns the logo without the margin on its left.
-func logoLines() []string {
-	lines := strings.Split(strings.TrimRight(assets.Logo, "\n"), "\n")
-	margin := len(assets.Logo)
-	for _, l := range lines {
-		margin = min(margin, len(l)-len(strings.TrimLeft(l, " ")))
+	if banner != nil {
+		row++
 	}
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i][margin:], " ")
-	}
-	return lines
+	put(theme.Dim.Render(status))
 }

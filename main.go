@@ -11,6 +11,7 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/config"
 	"github.com/sebasreateguib/mixtui/internal/ui"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 // version is set by the release build.
@@ -22,6 +23,8 @@ func main() {
 		return
 	}
 
+	cfg := config.Load()
+	theme.Apply(theme.Find(cfg.Theme)) // for the splash
 	if err := ensureMusic(); err != nil {
 		if errors.Is(err, context.Canceled) {
 			os.Exit(130) // Ctrl+C
@@ -32,7 +35,7 @@ func main() {
 
 	// Use alternate screen and mouse support (clicks and drags)
 	images := artwork.Supported()
-	app := ui.NewApp(0, 0, config.Load(), config.LoadHistory(), images, images && artwork.FilesSupported())
+	app := ui.NewApp(0, 0, cfg, config.LoadHistory(), images, images && artwork.FilesSupported())
 	p := tea.NewProgram(
 		app,
 		tea.WithAltScreen(),
