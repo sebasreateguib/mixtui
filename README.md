@@ -57,7 +57,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
   | Style | Look |
   |-------|------|
   | Cava | Classic spectrum bars |
-  | BarGraph | Wide bars in a sunset gradient, with the frequency under each |
+  | BarGraph | Wide bars in a sunset gradient (or the colors of the theme), with the frequency under each |
   | HeadUnit | A car-stereo spectrum mirrored around a center line |
   | AnalogVu | Two needle meters over a dB scale, with a red zone |
   | Winamp | The pixel spectrum of old, with floating peak caps |
@@ -65,6 +65,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
   | RackEq | A rack equalizer of LED segments |
 
 - **Full screen visualizer** — press `z` and it grows from its panel to the whole window, and back
+- **Themes** — press `t` to see each one as you move through the list, and `Enter` to keep it: Default (the colors of your terminal), Catppuccin, Hackerman, Kanagawa, Matte Black, Neon Blade Runner and Tokyo Night
 
 ### YouTube mode
 
@@ -203,6 +204,7 @@ Press `?` in the player to see them all.
 | `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
 | `v` | Next visualizer style |
 | `z` / `Esc` | Visualizer full screen / back |
+| `t` | Choose the theme (`↑` `↓` preview, `Enter` keep, `Esc` cancel) |
 | `R` | Refresh the library |
 | `y` | Show YouTube / back to Apple Music |
 | `?` | Help |
@@ -288,7 +290,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         ├── layout.go        # Panel sizing
         ├── statusbar.go     # Player bar and bottom line
         ├── viewcache.go     # Redraws only what changed
-        ├── theme/           # Colors
+        ├── theme/           # Colors and themes
         └── panels/          # Frame, lists, now playing, visualizer, popups
 ```
 
@@ -311,6 +313,7 @@ go test ./...
 | [Bubbles](https://github.com/charmbracelet/bubbles) | Text input |
 | [x/ansi](https://github.com/charmbracelet/x) | Measuring and cutting styled text |
 | [cava](https://github.com/karlstav/cava) | Audio analysis for the visualizer |
+| [cliamp](https://github.com/bjarneo/cliamp) | The palettes of the themes (MIT, © Bjarne Øverli) |
 
 <br/>
 

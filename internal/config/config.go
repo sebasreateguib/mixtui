@@ -16,6 +16,9 @@ type Config struct {
 	// VisualizerStyle is the selected audio visualizer renderer.
 	VisualizerStyle string `json:"visualizer_style,omitempty"`
 
+	// Theme is the name of the color theme, or empty for the default one.
+	Theme string `json:"theme,omitempty"`
+
 	// VideoQuality is the quality YouTube videos play at, such as "720p",
 	// or empty to choose it from the size of the video panel.
 	VideoQuality string `json:"video_quality,omitempty"`

@@ -105,6 +105,7 @@ const (
 	popupSearch
 	popupHelp
 	popupQuit
+	popupTheme
 )
 
 const (
@@ -136,6 +137,7 @@ type App struct {
 	nowPlayingPanel panels.NowPlayingPanel
 	search          panels.SearchPrompt
 	help            panels.Help
+	themes          panels.ThemePicker
 	layout          Layout
 	cache           *viewCache
 
@@ -197,6 +199,9 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 	if _, ok := youtube.ParseQuality(cfg.VideoQuality); !ok {
 		cfg.VideoQuality = "" // automatic
 	}
+	colors := theme.Find(cfg.Theme)
+	cfg.Theme = colors.Name
+	theme.Apply(colors)
 	app := App{
 		sides: [sideLists]panels.SideList{
 			panels.NewSideList("1", "Playlists"),
@@ -360,6 +365,12 @@ func (a *App) cycleVisualizer() tea.Cmd {
 	a.config.VisualizerStyle = string(panels.NextVisualizerStyle(a.config.VisualizerStyle))
 	a.setNotice("Visualizer: " + a.config.VisualizerStyle)
 	return a.saveConfig()
+}
+
+// applyTheme draws the screen with the colors of t from now on.
+func (a *App) applyTheme(t theme.Theme) {
+	theme.Apply(t)
+	*a.cache = viewCache{} // it holds lines in the previous colors
 }
 
 func (a *App) setNotice(text string) {
@@ -894,7 +905,10 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	return append(cmds, a.refreshQueue())
 }
 
-func (a App) View() string {
+func (a App) View() string { return panels.Canvas(a.render()) }
+
+// render draws the screen, without the theme's background.
+func (a App) render() string {
 	if a.width == 0 || a.height == 0 {
 		return "Loading..."
 	}
@@ -953,14 +967,20 @@ func (a App) View() string {
 		return panels.Overlay(strings.Join(lines, "\n"), a.help.View(a.width, a.height), a.width, a.height, 0.5)
 	case popupQuit:
 		return panels.Overlay(strings.Join(lines, "\n"), panels.ConfirmQuit{}.View(a.width), a.width, a.height, 0.5)
+	case popupTheme:
+		return panels.Overlay(strings.Join(lines, "\n"), a.themes.View(), a.width, a.height, 0.5)
 	default:
 		return strings.Join(lines, "\n")
 	}
 }
 
+// faded reports whether the screen loses its colors, behind a popup. It keeps
+// them behind the list of themes, which previews the selected one.
+func (a App) faded() bool { return a.popup != popupNone && a.popup != popupTheme }
+
 // fade takes the colors off lines while a popup is open.
 func (a App) fade(lines []string) []string {
-	if a.popup == popupNone {
+	if !a.faded() {
 		return lines
 	}
 	return panels.Fade(lines)
@@ -1038,7 +1058,7 @@ func (a App) columns() [][]string {
 // rightColumn renders Now Playing, above Up Next on wide terminals.
 func (a App) rightColumn() []string {
 	l := a.layout
-	faded := a.popup != popupNone
+	faded := a.faded()
 	return slices.Clone(a.cache.nowPlaying.get(a.nowPlayingPanel.ViewKey(a.tick, faded), func() []string {
 		return fitLines(a.nowPlayingPanel.View(a.tick, faded), l.rightW, l.nowPlayingH)
 	}))

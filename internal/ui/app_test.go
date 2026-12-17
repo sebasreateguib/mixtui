@@ -64,7 +64,7 @@ func filledApp(t *testing.T) App {
 // Every screen must fill the terminal exactly, or lines wrap and panels break.
 func TestViewFillsTheTerminal(t *testing.T) {
 	a := filledApp(t)
-	for _, k := range []string{"1", "2", "3", "4", "5", "?", "/"} {
+	for _, k := range []string{"1", "2", "3", "4", "5", "?", "/", "t"} {
 		a := send(t, a, press(k))
 		for w := 20; w <= 240; w += 3 {
 			for h := 6; h <= 80; h += 3 {

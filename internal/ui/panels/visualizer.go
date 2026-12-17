@@ -54,14 +54,14 @@ func NextVisualizerStyle(style string) VisualizerStyle {
 var eighthBlocks = []rune(" ▁▂▃▄▅▆▇█")
 
 // renderVisualizer draws the Cava style: the same wide bars as the bar graph,
-// in the app's red accent, using the whole height since it has no frequency
+// in the theme's accent, using the whole height since it has no frequency
 // labels.
 func renderVisualizer(levels []byte, width, height, bars int) string {
 	if height <= 0 || width <= 0 {
 		return ""
 	}
-	red := string(theme.Accent)
-	return renderBars(levels, width, height, bars, false, func(int) string { return red })
+	accent := string(theme.Accent)
+	return renderBars(levels, width, height, bars, false, func(int) string { return accent })
 }
 
 // vcell is one terminal cell of a canvas: a rune and its foreground colour
@@ -228,13 +228,11 @@ func freqLabel(i, n int) string {
 	return strings.TrimSuffix(k, ".0") + "k"
 }
 
-// renderBarGraph draws a bar chart: wide bars coloured by how loud they are (a
-// sunset from violet through pink to the app's red accent and orange peaks),
-// with the frequency of each underneath.
+// renderBarGraph draws a bar chart: wide bars coloured by how loud they are
+// (see theme.Spectrum), with the frequency of each underneath.
 func renderBarGraph(levels []byte, width, height, bars int) string {
-	stops := []string{"#7B5BE6", "#D6409F", string(theme.Accent), "#FF9A3D"}
 	return renderBars(levels, width, height, bars, true, func(level int) string {
-		return gradient(stops, float64(level)/255)
+		return gradient(theme.Spectrum, float64(level)/255)
 	})
 }
 
@@ -290,7 +288,7 @@ func renderBars(levels []byte, width, height, bars int, labels bool, colorOf fun
 		}
 		if labels {
 			freq := freqLabel(i, n)
-			cv.text(x0+(barW-len(freq))/2, height-1, freq, "#7D838B")
+			cv.text(x0+(barW-len(freq))/2, height-1, freq, theme.Label)
 		}
 	}
 	return cv.String()
@@ -325,7 +323,7 @@ func renderStretchedBars(cv *vcanvas, levels []byte, n int, labels bool, colorOf
 			}
 		}
 		if freq := freqLabel(i, n); labels && x1-x0 >= len(freq) {
-			cv.text(x0+(x1-x0-len(freq))/2, height-1, freq, "#7D838B")
+			cv.text(x0+(x1-x0-len(freq))/2, height-1, freq, theme.Label)
 		}
 	}
 	return cv.String()

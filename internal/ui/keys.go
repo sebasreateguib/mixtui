@@ -5,6 +5,7 @@ import (
 
 	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 var helpBindings = []panels.Binding{
@@ -46,6 +47,7 @@ var helpBindings = []panels.Binding{
 	{Key: "i", Text: "Artwork: pixelated / photo"},
 	{Key: "v / V", Text: "Next visualizer style"},
 	{Key: "z", Text: "Visualizer full screen / back (also esc)"},
+	{Key: "t", Text: "Choose the theme"},
 	{Key: "R", Text: "Refresh the library"},
 	{Key: "?", Text: "This help"},
 	{Key: "q", Text: "Quit (asks first)"},
@@ -75,6 +77,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.popup = popupNone
 		}
 		return nil
+	case popupTheme:
+		return a.handleThemeKey(key)
 	}
 	if a.filteringSearches() {
 		return a.handleSearchFilterKey(msg)
@@ -90,6 +94,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "?":
 		a.popup = popupHelp
 		a.help.Open()
+		return nil
+	case "t":
+		a.popup = popupTheme
+		a.themes.Open(a.config.Theme)
 		return nil
 	case "/":
 		a.popup = popupSearch
@@ -240,6 +248,30 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		if a.sides[a.focus].HandleKey(key) {
 			return a.preview()
+		}
+	}
+	return nil
+}
+
+// handleThemeKey moves through the themes, showing each one. Enter keeps the
+// selected one, and esc goes back to the one there was.
+func (a *App) handleThemeKey(key string) tea.Cmd {
+	switch key {
+	case "esc", "q", "t":
+		a.popup = popupNone
+		a.applyTheme(theme.Find(a.config.Theme))
+	case "enter":
+		a.popup = popupNone
+		t := a.themes.Selected()
+		a.setNotice("Theme: " + t.Title)
+		if t.Name == a.config.Theme {
+			return nil
+		}
+		a.config.Theme = t.Name
+		return a.saveConfig()
+	default:
+		if a.themes.HandleKey(key) {
+			a.applyTheme(a.themes.Selected())
 		}
 	}
 	return nil

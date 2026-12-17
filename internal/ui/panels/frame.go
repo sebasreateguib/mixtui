@@ -166,11 +166,20 @@ func Fade(lines []string) []string {
 
 // fill paints the background of a whole block that has styled text inside.
 func fill(block string, color lipgloss.TerminalColor) string {
-	on, _, ok := strings.Cut(lipgloss.NewStyle().Background(color).Render("x"), "x")
+	return paint(block, lipgloss.NewStyle().Background(color))
+}
+
+// Canvas paints the theme's colors under the whole screen: its background, and
+// the foreground of the text without a color. The default theme has none.
+func Canvas(screen string) string { return paint(screen, theme.Canvas) }
+
+// paint puts the colors of base under a block that has styled text inside.
+func paint(block string, base lipgloss.Style) string {
+	on, _, ok := strings.Cut(base.Render("x"), "x")
 	if !ok || on == "" {
 		return block
 	}
-	// Every style ends with a reset, which also ends the background.
+	// Every style ends with a reset, which also ends the colors of base.
 	block = strings.NewReplacer("\x1b[0m", "\x1b[0m"+on, "\x1b[m", "\x1b[m"+on).Replace(block)
 	return on + strings.ReplaceAll(block, "\n", "\x1b[0m\n"+on) + "\x1b[0m"
 }

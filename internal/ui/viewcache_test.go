@@ -77,7 +77,7 @@ func TestViewCacheIsNeverStale(t *testing.T) {
 	step("preview tracks", tracksMsg{ctx: a.context, tracks: tracks[:1]})
 	step("queue", queueMsg{a.queueSeq, []models.QueueTrack{{Index: 1, Track: models.Track{Name: "Queued"}}}})
 	step("queue again", queueMsg{a.queueSeq, []models.QueueTrack{{Index: 1, Track: models.Track{Name: "Other"}, IsCurrent: true}}})
-	for _, k := range []string{"5", "down", "i", "s", "r", "R", "?", "down", "esc", "/", "a", "esc", "1", "h", "l"} {
+	for _, k := range []string{"5", "down", "i", "s", "r", "R", "?", "down", "esc", "/", "a", "esc", "t", "down", "down", "esc", "1", "h", "l"} {
 		key(k)
 	}
 	step("narrow", tea.WindowSizeMsg{Width: 80, Height: 24})

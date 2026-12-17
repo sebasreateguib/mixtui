@@ -19,11 +19,7 @@ type SearchPrompt struct {
 func NewSearchPrompt() SearchPrompt {
 	ti := textinput.New()
 	ti.Prompt = "❯ "
-	ti.PromptStyle = theme.Active
 	ti.Placeholder = "Song, artist or album…"
-	ti.TextStyle = theme.Bold
-	ti.PlaceholderStyle = theme.Dim
-	ti.Cursor.Style = theme.Red
 	ti.CharLimit = 100
 	return SearchPrompt{input: ti, title: "Search library"}
 }
@@ -55,6 +51,11 @@ func (s *SearchPrompt) View(screenW int) string {
 	inner := width - 2
 	const margin = "   "
 	s.input.Width = inner - 2*len(margin) - 3 // prompt and cursor
+	// Here because the theme may change.
+	s.input.PromptStyle = theme.Active
+	s.input.TextStyle = theme.Bold
+	s.input.PlaceholderStyle = theme.Dim
+	s.input.Cursor.Style = theme.Red
 
 	keys := theme.Active.Render("enter") + theme.Dim.Render(" search   ") +
 		theme.Active.Render("esc") + theme.Dim.Render(" cancel")

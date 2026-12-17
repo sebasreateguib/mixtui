@@ -669,7 +669,7 @@ func (a App) videoBoxLines(box, pic rect) []string {
 		text = "Playing the audio - the picture needs Ghostty or Kitty"
 	case np.State == models.StateLoading:
 		text = "Loading…"
-	case a.popup != popupNone || pic.w <= 0 || pic.h <= 0:
+	case a.faded() || pic.w <= 0 || pic.h <= 0:
 		// The picture is hidden behind popups.
 	default:
 		pad := strings.Repeat(" ", pic.x-box.x)
@@ -696,7 +696,7 @@ func (a *App) placeVideo() {
 	} else {
 		_, cols, rows = a.videoArea()
 	}
-	a.yt.video.Place(cols, rows, cols > 0 && rows > 0 && a.popup == popupNone)
+	a.yt.video.Place(cols, rows, cols > 0 && rows > 0 && !a.faded())
 }
 
 // videoPanel renders the video panel.
@@ -705,7 +705,7 @@ func (a App) videoPanel(height, cols, rows int) []string {
 	view := panels.VideoView{
 		Title:   np.Track.Name,
 		Channel: np.Track.Artist,
-		Faded:   a.popup != popupNone,
+		Faded:   a.faded(),
 	}
 	if a.ytActive() {
 		view.Quality = qualityLabel(a.yt.status.Quality, a.config.VideoQuality == "")
