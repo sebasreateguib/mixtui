@@ -193,7 +193,7 @@ func (a *App) syncNowPlayingPanel() {
 
 // toggleYouTube shows or hides YouTube. Hiding it does not stop the video.
 func (a *App) toggleYouTube() tea.Cmd {
-	a.radio.on = false
+	a.radio.on, a.dj.on = false, false
 	a.yt.on = !a.yt.on
 	a.yt.full = false
 	a.yt.anim = videoTransition{}

@@ -108,6 +108,7 @@ const (
 	popupHelp
 	popupQuit
 	popupTheme
+	popupDJ
 )
 
 const (
@@ -193,13 +194,14 @@ type App struct {
 
 	yt     ytState
 	radio  radioState
+	dj     djState
 	lyrics lyricsState
 }
 
 // NewApp creates the app. imagesSupported tells whether the terminal can show
 // real images (see artwork.Supported), and frameFiles whether it reads them
 // from files (see artwork.FilesSupported), which is lighter for video.
-func NewApp(width, height int, cfg config.Config, history config.History, favorites []config.Station, imagesSupported, frameFiles bool) App {
+func NewApp(width, height int, cfg config.Config, history config.History, favorites []config.Station, sets []config.DJSet, imagesSupported, frameFiles bool) App {
 	if !panels.IsVisualizerStyle(cfg.VisualizerStyle) {
 		cfg.VisualizerStyle = string(panels.VisualizerCava)
 	}
@@ -232,6 +234,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, favori
 		cellRatio:       cellRatio(),
 		yt:              newYTState(imagesSupported, frameFiles, history),
 		radio:           newRadioState(favorites),
+		dj:              newDJState(sets),
 		lyrics:          lyricsState{client: lyrics.NewClient()},
 	}
 	app.yt.estimates = youtube.ParseEstimates(cfg.VideoLoad)
@@ -247,6 +250,7 @@ func (a App) Close() {
 	a.visualizer.Close()
 	a.yt.player.Stop()
 	a.radio.player.Close()
+	a.stopAsking()
 	if a.yt.video != nil {
 		a.yt.video.Close()
 	}
@@ -392,7 +396,7 @@ func (a *App) setNotice(text string) {
 }
 
 func (a App) visualizerVisible() bool {
-	return a.fullVisualizer() || a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall() && !a.yt.on
+	return a.fullVisualizer() || a.layout.visH > 0 && !a.queueInMain() && !a.layout.tooSmall() && !a.yt.on && !a.dj.on
 }
 
 // fullVisualizer reports whether the visualizer takes the whole body.
@@ -467,7 +471,7 @@ func (a App) visTarget() rect {
 	switch {
 	case a.visFull:
 		return rect{0, 0, a.width, l.bodyH}
-	case l.visH > 0 && !a.queueInMain():
+	case l.visH > 0 && !a.queueInMain() && !a.dj.on:
 		return rect{l.leftW, l.tracksH, l.mainW, l.visH}
 	default:
 		return rect{l.leftW, l.bodyH, l.mainW, 0}
@@ -536,6 +540,10 @@ func (a *App) relayout() {
 		a.radio.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.radio.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i) && a.radio.query.Name == "")
 	}
+	for i := range a.dj.sides {
+		a.dj.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
+		a.dj.sides[i].SetState(a.focus == panel(i), false)
+	}
 	for i := range a.sides {
 		a.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i) && a.context.kind != kindSearch)
@@ -568,9 +576,13 @@ func (a *App) focusPanel(p panel) tea.Cmd {
 			cmd = a.ytPreview()
 		case srcRadio:
 			cmd = a.radioPreview()
+		case srcDJ: // enter asks for what is selected
 		default:
 			cmd = a.preview()
 		}
+	}
+	if a.dj.on && p == panelTracks {
+		cmd = a.writeToDJ()
 	}
 	a.relayout()
 	return cmd
@@ -699,7 +711,7 @@ func (a *App) refresh() tea.Cmd {
 	var fetchPlaying tea.Cmd
 	if ok { // needed until the new one arrives
 		a.trackCache[a.playback] = playing
-		if a.playback != a.context {
+		if k := a.playback.kind; a.playback != a.context && k != kindSet && k != kindMix {
 			fetchPlaying = fetchTracks(a.playback)
 		}
 	}
@@ -884,6 +896,18 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case mediaKeyMsg:
 		cmds = append(cmds, a.receiveMediaKey(msg), waitMediaKeys())
 
+	case djLibraryMsg:
+		cmds = append(cmds, a.receiveDJLibrary(msg))
+
+	case djAnswerMsg:
+		cmds = append(cmds, a.receiveDJAnswer(msg))
+
+	case djSavedMsg:
+		cmds = append(cmds, a.receiveDJSaved(msg))
+
+	case djAnimMsg:
+		cmds = append(cmds, a.stepDJ())
+
 	case lyricsMsg:
 		a.receiveLyrics(msg)
 
@@ -897,6 +921,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		if a.popup == popupSearch { // cursor blink
 			cmds = append(cmds, a.search.Update(msg))
+		} else if a.djWriting() {
+			var cmd tea.Cmd
+			a.dj.input, cmd = a.dj.input.Update(msg)
+			cmds = append(cmds, cmd)
 		}
 	}
 
@@ -1020,7 +1048,7 @@ func (a App) render() string {
 		return fitLines(renderPlayer(np, a.width, withTrack, quality), a.width, playerHeight)
 	}))...)
 	brandText := encryptedLabel(a.source().brand(), a.tick)
-	filtering := a.filteringSide() || a.filteringTracks()
+	filtering := a.filteringSide() || a.filteringTracks() || a.djWriting()
 	lyricsFocused := a.lyricsShown() && a.focus == panelQueue
 	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.source(), filtering, lyricsFocused}, func() []string {
 		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.source(), filtering, lyricsFocused), a.width, bottomHeight)
@@ -1033,6 +1061,8 @@ func (a App) render() string {
 		return panels.Overlay(strings.Join(lines, "\n"), a.help.View(a.width, a.height), a.width, a.height, 0.5)
 	case popupQuit:
 		return panels.Overlay(strings.Join(lines, "\n"), panels.ConfirmQuit{}.View(a.width), a.width, a.height, 0.5)
+	case popupDJ:
+		return panels.Overlay(strings.Join(lines, "\n"), a.dj.picker.View(a.width), a.width, a.height, 0.45)
 	case popupTheme:
 		return panels.Overlay(strings.Join(lines, "\n"), a.themes.View(), a.width, a.height, 0.5)
 	default:
@@ -1063,6 +1093,8 @@ func (a App) columns() [][]string {
 		cache = &a.cache.ytSides
 	case srcRadio:
 		cache = &a.cache.radioSides
+	case srcDJ:
+		cache = &a.cache.djSides
 	}
 	for i := range sides {
 		key := listKey{l.leftW, l.sideH[i], sides[i].Revision()}
@@ -1098,6 +1130,14 @@ func (a App) columns() [][]string {
 		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
 			return fitLines(a.yt.list.View(), l.mainW, listH)
 		})...)
+		if !l.wide() {
+			return [][]string{a.fade(left), a.fade(main)}
+		}
+		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+	}
+
+	if a.dj.on {
+		main := slices.Clone(a.djLines())
 		if !l.wide() {
 			return [][]string{a.fade(left), a.fade(main)}
 		}

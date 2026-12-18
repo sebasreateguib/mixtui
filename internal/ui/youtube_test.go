@@ -297,7 +297,7 @@ func TestYouTubeSideLists(t *testing.T) {
 	}
 
 	// The searches and the history come back in the next run.
-	b := NewApp(140, 45, a.config, a.yt.history, nil, false, false)
+	b := NewApp(140, 45, a.config, a.yt.history, nil, nil, false, false)
 	b.yt.on = true
 	if b.yt.sides[ytSearches].Len() != 2 || b.yt.sides[ytHistory].Len() != 2 {
 		t.Fatal("the searches or the history were not restored")
@@ -442,7 +442,7 @@ func TestVideoQualityCycles(t *testing.T) {
 }
 
 func TestUnknownVideoQualityIsAutomatic(t *testing.T) {
-	a := NewApp(0, 0, config.Config{VideoQuality: "4k"}, config.History{}, nil, false, false)
+	a := NewApp(0, 0, config.Config{VideoQuality: "4k"}, config.History{}, nil, nil, false, false)
 	defer a.Close()
 	if a.config.VideoQuality != "" {
 		t.Fatalf("quality %q kept", a.config.VideoQuality)

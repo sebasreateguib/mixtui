@@ -16,6 +16,7 @@ const (
 	brand      = "Apple Music TUI"
 	ytBrand    = "Youtube TUI"
 	radioBrand = "Radio TUI"
+	djBrand    = "Super DJ"
 )
 
 func (s source) brand() string {
@@ -24,6 +25,8 @@ func (s source) brand() string {
 		return ytBrand
 	case srcRadio:
 		return radioBrand
+	case srcDJ:
+		return djBrand
 	}
 	return brand
 }
@@ -162,6 +165,25 @@ type hint struct{ action, key string }
 // hintsFor returns the hints for the focused panel. lyrics is whether the
 // focused panel is the lyrics, in place of Up Next.
 func hintsFor(focus panel, src source, filtering, lyrics bool) []hint {
+	if src == srcDJ {
+		if filtering { // writing to it
+			return []hint{{"Send", "enter"}, {"Ideas", "tab"}, {"AI", "ctrl+g"}, {"Scroll", "↑/↓"}, {"Leave the box", "esc"}}
+		}
+		var hints []hint
+		switch {
+		case lyrics:
+			hints = []hint{{"Hide lyrics", "L"}, {"Scroll", "↑/↓"}}
+		case focus < sideLists:
+			hints = []hint{{"Ask", "enter"}}
+			if focus == djSets {
+				hints = []hint{{"Open", "enter"}}
+			}
+		default:
+			hints = []hint{{"Play", "enter"}}
+		}
+		return append(hints, hint{"Write", "/"}, hint{"Pause", "space"}, hint{"Next/Prev", "n/p"}, hint{"AI", "ctrl+g"},
+			hint{"Apple Music", "d"}, hint{"Keybindings", "?"}, hint{"Quit", "q"})
+	}
 	if filtering {
 		first := hint{"Play", "enter"}
 		switch src {
@@ -212,7 +234,7 @@ func hintsFor(focus panel, src source, filtering, lyrics bool) []hint {
 	if !lyrics {
 		hints = append(hints, hint{"Lyrics", "L"})
 	}
-	return append(hints, hint{"YouTube", "y"}, hint{"Radio", "b"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
+	return append(hints, hint{"YouTube", "y"}, hint{"Radio", "b"}, hint{"Super DJ", "d"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
 }
 
 // renderBottom draws the last line: the notice, or the main keys, and the brand.

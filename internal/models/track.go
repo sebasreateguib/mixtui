@@ -24,6 +24,7 @@ const (
 
 // Track holds metadata for a single music track.
 type Track struct {
+	ID       string // the one Music gives to a track of the library, if it was asked for
 	Name     string
 	Artist   string
 	Album    string

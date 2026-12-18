@@ -14,7 +14,7 @@ import (
 
 func newTestApp(t *testing.T) App {
 	t.Setenv("PATH", "") // no cava
-	a := NewApp(0, 0, config.Config{}, config.History{}, nil, false, false)
+	a := NewApp(0, 0, config.Config{}, config.History{}, nil, nil, false, false)
 	t.Cleanup(a.Close)
 	return a
 }

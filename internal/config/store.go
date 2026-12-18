@@ -25,6 +25,7 @@ var (
 	configWriter    store
 	historyWriter   store
 	favoritesWriter store
+	djWriter        store
 )
 
 // later encodes v now, and returns the function that writes it.

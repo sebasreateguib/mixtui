@@ -11,7 +11,7 @@
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
 
-A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music.
+A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music. And with `d`, the **Super DJ** makes sets from your own library: you tell it what you are up to, and an AI chooses the songs.
 
 Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
 
@@ -107,6 +107,15 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 - **Keeps playing while you browse** — going back to Apple Music with `b` does not stop the station; `x` does, and so does playing a track or a video
 - **Reconnects by itself** — when a station cuts, it is tried again a few times
 
+### Super DJ
+
+- **A chat that makes sets** — press `d` and write what you want, in your language: "something calm to study", "only the 90s", "more upbeat". It remembers the conversation, so you can ask for changes
+- **Only your music** — it chooses from your Apple Music library, knowing what you play the most, what you have forgotten and your favorites; songs you do not have are never in a set
+- **You decide what happens** — `Enter` plays the set, `Ctrl+A` puts it after the current song, and `Ctrl+S` saves it as a playlist in Music. Nothing starts by itself
+- **Vibes, Past sets and Your taste** — requests of one key, the sets it made before (kept between runs) and sets around the artists you play the most
+- **Uses the AI you already have** — [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex), with your own account and no API key. It asks which one the first time (`Ctrl+G` changes it), and uses it only when you ask for something
+- **Private** — the AI gets the list of your library (titles, artists, genres, years, plays) and what you write in the chat. It runs without any tool: it cannot read your files or run commands
+
 ### All modes
 
 - **Lyrics** (not for the radio) — press `L` and the lyrics of the song take the place of Up Next; `L` again brings Up Next back. Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
@@ -132,6 +141,8 @@ brew install cava
 ```bash
 brew install yt-dlp ffmpeg
 ```
+
+- **Claude Code** or **Codex**, logged in, for the Super DJ — optional
 
 The YouTube video is drawn with the Kitty graphics protocol, so it shows in **Ghostty** and **Kitty** (not inside tmux or another multiplexer). In other terminals the audio still plays. If YouTube stops working after a change on its side, update yt-dlp with `brew upgrade yt-dlp`.
 
@@ -229,6 +240,7 @@ Press `?` in the player to see them all.
 | `R` | Refresh the library |
 | `y` | Show YouTube / back to Apple Music |
 | `b` | Show the radio / back to Apple Music |
+| `d` | Show the Super DJ / back to Apple Music |
 | `?` | Help |
 | `q` / `Ctrl+C` | Quit |
 
@@ -256,6 +268,20 @@ Press `?` in the player to see them all.
 | `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a station is loaded |
 | `R` | Refresh the stations |
 | `x` | Stop the radio |
+
+**Super DJ** (after `d`)
+
+| Key | Action |
+|-----|--------|
+| `Enter` | Send what you wrote, or play the set when the box is empty |
+| `Tab` | Go through the ideas to ask for |
+| `Ctrl+A` | Add the set after the current song |
+| `Ctrl+S` | Save the set as a playlist in Music |
+| `Ctrl+G` | Choose the AI and its model |
+| `↑` `↓` | Scroll the conversation |
+| `Esc` | Cancel the request, or leave the box so that the other keys work |
+| `/` | Write again |
+| `1` `2` `3` | Vibes / Past sets / Your taste (outside the box) |
 
 Only one thing plays at a time: starting a video or a station pauses Music, and playing a track from the library stops them.
 
@@ -293,6 +319,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 | YouTube shows `Loading…` and then an error | Update yt-dlp: `brew upgrade yt-dlp` |
 | `The radio needs ffmpeg` | `brew install ffmpeg` |
 | A station does not start | It may be off the air: press `n` for the next one, or `Space` to try again |
+| The Super DJ says `you are not logged in` | Run `claude` or `codex` once in a terminal and log in |
 | `Music did not answer` | Check that Music is open and that *Automation* is allowed, then press `R` |
 | Up Next says `Shuffled by Music` | Music does not tell apps its own shuffle order. Play a track from the player, or toggle shuffle with `s` |
 | An Autoplay song plays instead of the next one in the list | The player was closed when the track ended. Keep it open, or open it again before the track ends |
@@ -311,6 +338,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── audio/               # Sound output shared by YouTube and the radio (ffmpeg)
     ├── cava/                # cava child process (real audio levels)
     ├── config/              # Saved preferences, history, favorites and the list being played
+    ├── dj/                  # Super DJ: asks Claude Code or Codex for the songs of a set
     ├── lyrics/              # Lyrics from LRCLIB, LRC parsing, title cleaning
     ├── mediakeys/           # Previous and next keys of the keyboard
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
@@ -324,6 +352,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         ├── commands.go      # Calls to Music
         ├── playback.go      # Playback context, shuffle order and Up Next
         ├── seek.go          # Mouse: seeking and the wheel
+        ├── dj.go            # Super DJ: the chat, its sets and how they play
         ├── lyrics.go        # Lyrics panel: fetching and following the song
         ├── layout.go        # Panel sizing
         ├── statusbar.go     # Player bar and bottom line
@@ -332,7 +361,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         └── panels/          # Frame, lists, now playing, visualizer, popups
 ```
 
-Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`.
+Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`, and the sets of the Super DJ, in `dj_sets.json`.
 
 Run the tests with:
 

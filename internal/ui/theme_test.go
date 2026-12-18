@@ -54,7 +54,7 @@ func TestSavedTheme(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Cleanup(func() { theme.Apply(theme.Default()) })
 	for saved, want := range map[string]string{"tokyo-night": "tokyo-night", "gone": ""} {
-		a := NewApp(0, 0, config.Config{Theme: saved}, config.History{}, nil, false, false)
+		a := NewApp(0, 0, config.Config{Theme: saved}, config.History{}, nil, nil, false, false)
 		a.Close()
 		if a.config.Theme != want || string(theme.Accent) == "#7aa2f7" != (want != "") {
 			t.Errorf("%q: theme = %q, accent = %v", saved, a.config.Theme, theme.Accent)

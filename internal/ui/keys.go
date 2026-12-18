@@ -53,6 +53,17 @@ var helpBindings = []panels.Binding{
 	{Key: "R", Text: "Refresh the stations"},
 	{Key: "space n p + -", Text: "Act on the station while one is loaded"},
 	{},
+	{Text: "Super DJ"},
+	{Key: "d", Text: "Show the Super DJ / back to Apple Music"},
+	{Key: "enter", Text: "Send what you wrote / play the set"},
+	{Key: "tab", Text: "Ideas to ask for"},
+	{Key: "ctrl+a", Text: "Add the set to Up Next"},
+	{Key: "ctrl+s", Text: "Save the set as a playlist"},
+	{Key: "ctrl+g", Text: "Choose the AI"},
+	{Key: "esc", Text: "Cancel / leave the box, to use the other keys"},
+	{Key: "/", Text: "Write again"},
+	{Key: "1 2 3", Text: "Vibes, past sets, your taste"},
+	{},
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
 	{Key: "L", Text: "Lyrics in place of Up Next / back"},
@@ -91,12 +102,22 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case popupTheme:
 		return a.handleThemeKey(key)
+	case popupDJ:
+		return a.handleDJPickerKey(key)
+	}
+	if a.djWriting() {
+		return a.handleDJWriting(msg)
 	}
 	if a.filteringSide() {
 		return a.handleSideFilterKey(msg)
 	}
 	if a.filteringTracks() {
 		return a.handleTrackFilterKey(msg)
+	}
+	if a.dj.on {
+		if cmd, ok := a.handleDJKey(key); ok {
+			return cmd
+		}
 	}
 
 	switch key {
@@ -132,6 +153,11 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.toggleFullVisualizer(false)
 		}
 		return a.toggleRadio()
+	case "d":
+		if a.visFull {
+			a.toggleFullVisualizer(false)
+		}
+		return a.toggleDJ()
 	case "z":
 		if a.yt.on {
 			return a.toggleFullVideo(true)
@@ -274,6 +300,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.radio.list.HandleKey(key)
 			return nil
 		}
+		if a.dj.on {
+			a.scrollDJ(key)
+			return nil
+		}
 		a.tracks.HandleKey(key)
 	case panelQueue:
 		if a.lyricsShown() {
@@ -292,6 +322,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			if a.radio.sides[a.focus].HandleKey(key) {
 				return a.radioPreview()
 			}
+			return nil
+		}
+		if a.dj.on {
+			a.dj.sides[a.focus].HandleKey(key)
 			return nil
 		}
 		if a.sides[a.focus].HandleKey(key) {
@@ -431,6 +465,7 @@ func (a *App) quit() tea.Cmd {
 	artwork.Delete(a.imageID)
 	a.yt.player.Stop()
 	a.radio.player.Close()
+	a.stopAsking()
 	if a.yt.video != nil {
 		a.yt.video.Clear()
 	}

@@ -50,6 +50,8 @@ func (a *App) leftLists() *[sideLists]panels.SideList {
 		return &a.yt.sides
 	case srcRadio:
 		return &a.radio.sides
+	case srcDJ:
+		return &a.dj.sides
 	}
 	return &a.sides
 }

@@ -113,7 +113,7 @@ func (a *App) playIndex(index int) tea.Cmd {
 		a.expected = tracks[index-1]
 	}
 	return tea.Batch(
-		doPlayTrackInContext(a.playback.kind, a.playback.value, index, a.playbackShuffleOn),
+		a.playAt(index),
 		a.refreshQueue(),
 	)
 }
@@ -352,8 +352,12 @@ func (a *App) playInMusicsPlaylist(msg currentContextMsg) tea.Cmd {
 // rememberPlayback saves the track the app is playing and its list, for
 // resumePlayback.
 func (a *App) rememberPlayback(track models.Track) tea.Cmd {
+	from := a.playingOrigin().ctx
+	if from.kind == "" {
+		return nil
+	}
 	playing := &config.Playing{
-		Kind: a.playback.kind, Value: a.playback.value,
+		Kind: from.kind, Value: from.value,
 		Name: track.Name, Artist: track.Artist, Album: track.Album,
 	}
 	if a.config.Playing != nil && *a.config.Playing == *playing {
@@ -370,7 +374,15 @@ func (a *App) resumePlayback(track models.Track) {
 	if p == nil || !track.Same(models.Track{Name: p.Name, Artist: p.Artist, Album: p.Album}) {
 		return
 	}
-	a.setPlaybackContext(trackContext{p.Kind, p.Value}, 0) // see locatePlaying
+	ctx := trackContext{p.Kind, p.Value}
+	if ctx.kind == kindSet { // Music knows nothing about it
+		set := a.djSet(ctx.value)
+		if set == nil {
+			return
+		}
+		a.trackCache[ctx] = setTracks(set)
+	}
+	a.setPlaybackContext(ctx, 0) // see locatePlaying
 	a.expected = track
 }
 

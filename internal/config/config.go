@@ -31,10 +31,14 @@ type Config struct {
 	// Music does not go on with that list by itself, so after a restart the
 	// player takes over again if the track is still playing.
 	Playing *Playing `json:"playing,omitempty"`
+
+	// DJ is how the Super DJ works.
+	DJ DJ `json:"dj,omitzero"`
 }
 
-// Playing is a track of a list: Kind is "playlist", "artist", "album" or
-// "library", and Value the name of the playlist, artist or album.
+// Playing is a track of a list: Kind is "playlist", "artist", "album", "library"
+// or "set", and Value the name of the playlist, artist or album, or the ID of
+// the set of the Super DJ.
 type Playing struct {
 	Kind   string `json:"kind"`
 	Value  string `json:"value"`

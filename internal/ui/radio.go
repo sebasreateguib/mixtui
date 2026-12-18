@@ -21,6 +21,7 @@ const (
 	srcMusic source = iota
 	srcYouTube
 	srcRadio
+	srcDJ
 )
 
 // source is the mode the app is in. What plays may be from another one.
@@ -30,6 +31,8 @@ func (a App) source() source {
 		return srcYouTube
 	case a.radio.on:
 		return srcRadio
+	case a.dj.on:
+		return srcDJ
 	}
 	return srcMusic
 }
@@ -208,7 +211,7 @@ func (a *App) stationTracks(stations []radio.Station) []models.Track {
 
 // toggleRadio shows or hides the radio. Hiding it does not stop the station.
 func (a *App) toggleRadio() tea.Cmd {
-	a.yt.on, a.yt.full = false, false
+	a.yt.on, a.yt.full, a.dj.on = false, false, false
 	a.yt.anim = videoTransition{}
 	a.radio.on = !a.radio.on
 	var cmd tea.Cmd
