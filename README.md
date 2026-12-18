@@ -96,12 +96,14 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 ### Radio mode
 
 - **Thousands of stations** — press `b`; they come from [Radio Browser](https://www.radio-browser.info), a free directory, with no account or API key
-- **Countries and Genres** — up to 200 stations of each, the most voted first; type in their filter (`f`) to get there faster, or any other tag of the directory in Genres
+- **Top stations** — the radio opens on the 200 stations with the most votes in the directory, from all over the world
+- **Countries and Genres** — more than 200 countries and 74 genres, with up to 200 stations each, also the most voted first; type in their filter (`f`) to get there faster, or any other tag of the directory in Genres
 - **Search** — find stations by name (`/`)
 - **Favorites** — press `f` on a station to keep it, and again to remove it
 - **What is playing** — the song and the artist, when the station sends them
 - **An old radio in Now Playing** — in place of the cover: its needle slides to each station (to its real frequency, when the name has it) and its speaker moves with the bass
 - **Same controls** — pause, next/previous station and volume act on the radio while a station is loaded, and the visualizer follows it. Radio is live: after a pause it goes on from what is on the air
+- **Keeps playing while you browse** — going back to Apple Music with `b` does not stop the station; `x` does, and so does playing a track or a video
 - **Reconnects by itself** — when a station cuts, it is tried again a few times
 
 ### All modes
@@ -349,7 +351,6 @@ go test ./...
 ## Next up
 
 - [ ] Queue editing (reorder / remove tracks)
-- [ ] Lyrics view
 - [ ] Playlist creation / management
 
 <br/>
