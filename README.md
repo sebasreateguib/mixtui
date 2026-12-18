@@ -118,7 +118,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 ## Requirements
 
 - **macOS** with the **Music** app (controlled through AppleScript)
-- **Go 1.24+** to build
+- **Go 1.24+** to build, and the Xcode Command Line Tools (`xcode-select --install`) for the media keys
 - A terminal with **true color** support. **Ghostty** and **Kitty** are tested and support everything; others (iTerm2, Warp, etc.) work without the photo artwork and the video
 - **cava 1.0+** for the visualizer — optional, needs macOS 14.2+
 
@@ -136,12 +136,13 @@ The YouTube video is drawn with the Kitty graphics protocol, so it shows in **Gh
 
 ### Permissions
 
-macOS asks for these on first use. Both can be changed in *System Settings → Privacy & Security*:
+macOS asks for the first two on first use; the third one is optional and you add it yourself. All can be changed in *System Settings → Privacy & Security*:
 
 | Permission | Where | Needed for |
 |------------|-------|------------|
 | Control Music | *Automation* | Everything |
 | Record system audio | *Screen & System Audio Recording* | The visualizer |
+| Accessibility | *Accessibility* | The media keys (`F7` `F9`) following the list of the player |
 
 Grant them to your terminal. cava reads the system output directly, with no virtual audio device, and your own cava configuration is not used or changed.
 
@@ -170,6 +171,8 @@ If Music is closed, the player shows the MIXTUI banner while it opens Music in t
 ## How playback works
 
 Music does not let other apps read its queue, and after a track started by a script it goes on with Autoplay instead of the rest of the list. So the player keeps the list itself: it shows it in Up Next and starts each track just before the previous one ends.
+
+The previous and next keys of the keyboard (`F7` `F9`) follow that list too, from any app, while it is playing. macOS would give them to Music, so the player takes them first, which needs your terminal to be allowed in *Accessibility*; it listens only to the media keys, never to what you type. While nothing of the player is playing, they work as always.
 
 This only works while the player is open. If you quit it, Music finishes the current track and then plays Autoplay suggestions. Open the player again before the track ends and it takes the list back over.
 

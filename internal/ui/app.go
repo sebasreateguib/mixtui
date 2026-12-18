@@ -15,6 +15,7 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/cava"
 	"github.com/sebasreateguib/mixtui/internal/config"
 	"github.com/sebasreateguib/mixtui/internal/lyrics"
+	"github.com/sebasreateguib/mixtui/internal/mediakeys"
 	"github.com/sebasreateguib/mixtui/internal/models"
 	"github.com/sebasreateguib/mixtui/internal/radio"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
@@ -170,6 +171,7 @@ type App struct {
 	nowPlayingAt       time.Time    // when nowPlaying.Position was true
 	advancedAt         time.Time    // when the app last moved on to the next track
 	queueSeq           int
+	ownListAt          time.Time // last time a list of the app was playing
 
 	visualizer *cava.Visualizer
 	visLevels  []byte
@@ -712,6 +714,7 @@ func (a App) Init() tea.Cmd {
 		a.waitVisualizer(),
 		a.waitYouTube(),
 		a.waitRadio(),
+		waitMediaKeys(),
 		fetchNowPlaying(),
 		fetchPlaylists(),
 		fetchUniqueStrings("artists"),
@@ -859,6 +862,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case radioFailedMsg:
 		cmds = append(cmds, a.receiveRadioFailure(msg))
 
+	case mediaKeyMsg:
+		cmds = append(cmds, a.receiveMediaKey(msg), waitMediaKeys())
+
 	case lyricsMsg:
 		a.receiveLyrics(msg)
 
@@ -876,6 +882,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	a.placeVideo() // a popup may have opened or closed
+	mediakeys.Take(a.takesMediaKeys(time.Now()))
 
 	// The track may have changed.
 	cmds = append(cmds, a.syncLyrics())

@@ -25,6 +25,7 @@ var helpBindings = []panels.Binding{
 	{Text: "Playback"},
 	{Key: "space", Text: "Play / pause"},
 	{Key: "n p", Text: "Next / previous track"},
+	{Key: "F7 F9", Text: "The same, from any app (media keys)"},
 	{Key: "mouse", Text: "Click or drag the progress bar"},
 	{Key: "+ -", Text: "Volume"},
 	{Key: "s", Text: "Shuffle"},
@@ -225,21 +226,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return doPlayPause()
 	case "n":
-		if a.radioActive() {
-			return a.radioStep(1)
-		}
-		if a.ytActive() {
-			return a.ytStep(1)
-		}
-		return a.nextCmd()
+		return a.skip(1)
 	case "p":
-		if a.radioActive() {
-			return a.radioStep(-1)
-		}
-		if a.ytActive() {
-			return a.ytStep(-1)
-		}
-		return a.prevCmd()
+		return a.skip(-1)
 	case "+", "=":
 		if a.radioActive() {
 			return a.radioChangeVolume(5)
