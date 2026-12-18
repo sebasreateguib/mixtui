@@ -85,6 +85,10 @@ func NewVideo(files bool) *Video {
 // ID is the image the cells of the video refer to.
 func (v *Video) ID() uint32 { return v.id }
 
+// Files reports whether frames go through files. Inline ones are limited to
+// small sizes: compressing one of 1080p takes longer than it is shown.
+func (v *Video) Files() bool { return v.files }
+
 // Frame queues a copy of a frame of w x h RGB pixels: pix may be reused once
 // it returns. A frame that has not been sent when the next one arrives is
 // dropped, so a slow terminal lowers the frame rate instead of falling behind.

@@ -120,7 +120,8 @@ func (p *Player) position() float64 {
 	return pos
 }
 
-// Play starts a video from the given position, at quality q.
+// Play starts a video from the given position, at quality q or the highest
+// the stream has.
 func (p *Player) Play(v Video, s Stream, from float64, q Quality) error {
 	return p.play(v, s, from, q, 0)
 }
@@ -136,7 +137,7 @@ func (p *Player) play(v Video, s Stream, from float64, q Quality, retries int) e
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.kill()
-	p.video, p.stream, p.offset, p.quality = v, s, from, q
+	p.video, p.stream, p.offset, p.quality = v, s, from, s.limit(q)
 	p.retries, p.known = retries, retries == maxRetries
 	return p.start()
 }
@@ -191,10 +192,12 @@ func (p *Player) SetVolume(volume int) {
 }
 
 // SetQuality changes the size of the frames. A video that plays starts again
-// from where it is, a paused one when it resumes.
+// from where it is, a paused one when it resumes. Status tells the quality it
+// got, which is lower when the stream does not have q.
 func (p *Player) SetQuality(q Quality) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	q = p.stream.limit(q)
 	if q == p.quality {
 		return
 	}
@@ -296,6 +299,18 @@ func (p *Player) read(proc *process) {
 			}
 		})
 		return // still Loading
+	}
+	if refused && proc.quality > HD {
+		// The picture for 1080p does not work: the video goes on without it.
+		p.stream.FullHD = ""
+		p.quality = p.stream.limit(p.quality)
+		if !p.known {
+			p.retries = 0
+		}
+		if err := p.start(); err != nil {
+			p.send(Event{Kind: Failed, Err: err})
+		}
+		return
 	}
 	p.state = Stopped
 	if err != nil {
@@ -419,7 +434,7 @@ func ffmpegArgs(s Stream, from float64, volume int, q Quality, live bool) []stri
 		}
 		args = append(args, "-i", url)
 	}
-	input(s.Video, from)
+	input(s.picture(q), from)
 	soundFrom := from
 	if !live {
 		soundFrom += audio.Lead.Seconds()

@@ -28,7 +28,7 @@ import (
 // to YouTube made by yt-dlp, which takes a few seconds whatever the size.
 const SearchLimit = 25
 
-// streamFormat prefers H.264 up to 720p, the highest Quality, cheap to
+// streamFormat prefers H.264 up to 720p (see fullHD for 1080p), cheap to
 // decode, at 30 fps at most, which is all a video plays at, and the AAC
 // audio. It asks for a stream of picture only (bv, not bv*): YouTube also
 // has a combined one at 360p, which would be taken instead. Videos with no
@@ -49,6 +49,25 @@ type Video struct {
 // Stream holds the URLs ffmpeg plays. Audio is empty when Video has both.
 type Stream struct {
 	Video, Audio string
+	// FullHD is the picture for 1080p, apart from Video so that a small one
+	// does not download it. Empty when the video has none.
+	FullHD string
+}
+
+// limit returns q, or the highest quality the stream has if that is lower.
+func (s Stream) limit(q Quality) Quality {
+	if s.FullHD == "" {
+		return min(q, HD)
+	}
+	return q
+}
+
+// picture returns the URL of the picture to play at q.
+func (s Stream) picture(q Quality) string {
+	if q > HD && s.FullHD != "" {
+		return s.FullHD
+	}
+	return s.Video
 }
 
 var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
@@ -136,16 +155,68 @@ func Resolve(ctx context.Context, id string, onStage func(Stage)) (Stream, model
 // of two streams has their URLs in requested_formats, video first; a single
 // one has its URL at the top.
 type resolveEntry struct {
-	URL              string `json:"url"`
-	RequestedFormats []struct {
-		URL string `json:"url"`
-	} `json:"requested_formats"`
-	Views       int64     `json:"view_count"`
-	Likes       int64     `json:"like_count"`
-	Subscribers int64     `json:"channel_follower_count"`
-	UploadDate  string    `json:"upload_date"` // YYYYMMDD
-	Duration    float64   `json:"duration"`
-	Heatmap     []segment `json:"heatmap"`
+	format
+	RequestedFormats []format  `json:"requested_formats"`
+	Formats          []format  `json:"formats"` // all there are
+	Views            int64     `json:"view_count"`
+	Likes            int64     `json:"like_count"`
+	Subscribers      int64     `json:"channel_follower_count"`
+	UploadDate       string    `json:"upload_date"` // YYYYMMDD
+	Duration         float64   `json:"duration"`
+	Heatmap          []segment `json:"heatmap"`
+}
+
+// format is one of the streams YouTube has for a video.
+type format struct {
+	URL      string  `json:"url"`
+	Protocol string  `json:"protocol"`
+	Codec    string  `json:"vcodec"`
+	Range    string  `json:"dynamic_range"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
+	FPS      float64 `json:"fps"`
+}
+
+// fill is how much of a 1080p frame the picture fills, in its longest side:
+// 1 when it needs no scaling, whatever its aspect ratio.
+func (f format) fill() float64 {
+	w, h := FullHD.Size()
+	return max(float64(f.Width)/float64(w), float64(f.Height)/float64(h))
+}
+
+// fullHD returns the URL of the picture to play at 1080p, or nothing when no
+// format is larger than sd, the one for the lower qualities. The formats have
+// to be served the way sd is, as the rest are not for a player like this one,
+// and HDR ones are left out: their colors would be wrong.
+func fullHD(formats []format, sd format) string {
+	best := sd
+	for _, f := range formats {
+		if f.Protocol != sd.Protocol || f.Range != "SDR" || f.Codec == "none" || !strings.HasPrefix(f.URL, "http") {
+			continue
+		}
+		if f.fill() > sd.fill() && (best == sd || f.betterForFullHD(best)) {
+			best = f
+		}
+	}
+	if best == sd {
+		return ""
+	}
+	return best.URL
+}
+
+// betterForFullHD prefers the smallest format that fills the frame, or the
+// largest when none does, then H.264 and at most 30 fps, cheap to decode.
+func (f format) betterForFullHD(g format) bool {
+	if a, b := f.fill(), g.fill(); a != b {
+		if a >= 1 && b >= 1 {
+			return a < b
+		}
+		return a > b
+	}
+	if a, b := strings.HasPrefix(f.Codec, "avc1"), strings.HasPrefix(g.Codec, "avc1"); a != b {
+		return a
+	}
+	return f.FPS <= maxFrameRate && g.FPS > maxFrameRate
 }
 
 // segment is a part of the heatmap, with a value from 0 to 1.
@@ -193,14 +264,15 @@ func parseResolve(out []byte) (Stream, models.VideoStats, error) {
 	}
 
 	var s Stream
-	switch {
-	case len(e.RequestedFormats) == 2:
-		s = Stream{Video: e.RequestedFormats[0].URL, Audio: e.RequestedFormats[1].URL}
-	case len(e.RequestedFormats) == 1:
-		s = Stream{Video: e.RequestedFormats[0].URL}
-	default:
-		s = Stream{Video: e.URL}
+	video := e.format
+	if len(e.RequestedFormats) > 0 {
+		video = e.RequestedFormats[0]
 	}
+	s.Video = video.URL
+	if len(e.RequestedFormats) == 2 {
+		s.Audio = e.RequestedFormats[1].URL
+	}
+	s.FullHD = fullHD(e.Formats, video)
 	if !strings.HasPrefix(s.Video, "http") || (s.Audio != "" && !strings.HasPrefix(s.Audio, "http")) {
 		return Stream{}, models.VideoStats{}, errors.New("yt-dlp found no playable stream")
 	}

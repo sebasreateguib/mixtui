@@ -551,14 +551,22 @@ func (a App) videoArea() (panelH, cols, rows int) {
 }
 
 // videoQuality returns the quality videos play at, and whether it is chosen
-// from the size of the picture: the lowest that has as many pixels as it.
+// from the size of the picture: the lowest that has as many pixels as it. Only
+// the full screen goes up to 1080p, if the terminal reads frames from files.
 func (a App) videoQuality() (q youtube.Quality, auto bool) {
 	if q, ok := youtube.ParseQuality(a.config.VideoQuality); ok {
 		return q, false
 	}
 	_, _, rows := a.videoArea()
 	_, cellH := artwork.CellSize()
-	return youtube.QualityFor(rows * cellH), true
+	return youtube.QualityFor(rows*cellH, a.highestAutoQuality()), true
+}
+
+func (a App) highestAutoQuality() youtube.Quality {
+	if a.fullVideo() && !a.yt.anim.active && a.yt.video != nil && a.yt.video.Files() {
+		return youtube.FullHD
+	}
+	return youtube.HD
 }
 
 // cycleVideoQuality goes to the next quality, the automatic one after the
@@ -574,7 +582,11 @@ func (a *App) cycleVideoQuality() tea.Cmd {
 	a.config.VideoQuality = next
 	q, auto := a.videoQuality()
 	a.yt.player.SetQuality(q)
-	a.setNotice("Video quality: " + qualityLabel(q, auto))
+	notice := "Video quality: " + qualityLabel(q, auto)
+	if st := a.yt.player.Status(); st.Active() && st.Quality < q {
+		notice += ", this video has up to " + st.Quality.String()
+	}
+	a.setNotice(notice)
 	return a.saveConfig()
 }
 

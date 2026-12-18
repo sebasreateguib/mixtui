@@ -20,7 +20,7 @@ type Config struct {
 	Theme string `json:"theme,omitempty"`
 
 	// VideoQuality is the quality YouTube videos play at, such as "720p",
-	// or empty to choose it from the size of the video panel.
+	// or empty to choose it from the size of the picture.
 	VideoQuality string `json:"video_quality,omitempty"`
 
 	// VideoLoad is how long YouTube videos take to start, in seconds from each

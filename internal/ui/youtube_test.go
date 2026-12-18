@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/config"
 	"github.com/sebasreateguib/mixtui/internal/models"
 	"github.com/sebasreateguib/mixtui/internal/youtube"
@@ -422,7 +423,7 @@ func TestVideoQualityCycles(t *testing.T) {
 	}
 
 	a = send(t, a, press("y"))
-	for _, want := range []string{"360p", "540p", "720p", ""} {
+	for _, want := range []string{"360p", "540p", "720p", "1080p", ""} {
 		a = send(t, a, press("o"))
 		if a.config.VideoQuality != want {
 			t.Fatalf("o selected %q, want %q", a.config.VideoQuality, want)
@@ -445,6 +446,33 @@ func TestUnknownVideoQualityIsAutomatic(t *testing.T) {
 	defer a.Close()
 	if a.config.VideoQuality != "" {
 		t.Fatalf("quality %q kept", a.config.VideoQuality)
+	}
+}
+
+// The automatic quality goes up to 1080p in full screen only, once the video
+// has grown, and only when the terminal reads the frames from files.
+func TestAutomaticFullHD(t *testing.T) {
+	for _, files := range []bool{true, false} {
+		a := send(t, filledApp(t), press("y"))
+		a.yt.video = artwork.NewVideo(files)
+		t.Cleanup(a.yt.video.Close)
+		a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: []youtube.Video{{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}}})
+		a = send(t, a, press("enter"))
+		if q := a.highestAutoQuality(); q != youtube.HD {
+			t.Fatalf("files %v: up to %v in the panel", files, q)
+		}
+		a = send(t, a, press("z"))
+		if q := a.highestAutoQuality(); !a.yt.anim.active || q != youtube.HD {
+			t.Fatalf("files %v: up to %v while growing", files, q)
+		}
+		a = finishVideoAnim(t, a)
+		want := youtube.HD
+		if files {
+			want = youtube.FullHD
+		}
+		if q := a.highestAutoQuality(); !a.fullVideo() || q != want {
+			t.Fatalf("files %v: up to %v in full screen, want %v", files, q, want)
+		}
 	}
 }
 

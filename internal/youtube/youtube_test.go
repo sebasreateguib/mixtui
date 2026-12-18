@@ -2,6 +2,8 @@ package youtube
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -60,6 +62,60 @@ func TestParseResolve(t *testing.T) {
 	}
 }
 
+// The picture for 1080p is the cheapest to decode of those that fill the
+// frame, served as the one for the lower qualities is.
+func TestFullHD(t *testing.T) {
+	f := func(url, codec string, w, h int, fps float64) format {
+		return format{URL: "https://v.example/" + url, Protocol: "https", Codec: codec, Range: "SDR", Width: w, Height: h, FPS: fps}
+	}
+	sd := f("sd", "avc1.4D401F", 1280, 720, 30)
+	hls := f("hls", "avc1.640028", 1920, 1080, 30)
+	hls.Protocol = "m3u8_native"
+	hdr := f("hdr", "vp9.2", 1920, 1080, 30)
+	hdr.Range = "HDR10"
+	sound := format{URL: "https://v.example/sound", Protocol: "https", Codec: "none"}
+
+	for _, c := range []struct {
+		name    string
+		sd      format
+		formats []format
+		want    string
+	}{
+		{"none", sd, nil, ""},
+		{"nothing larger", sd, []format{sound, f("360", "avc1", 640, 360, 30), sd, hls, hdr}, ""},
+		{"H.264", sd, []format{sd, f("vp9", "vp9", 1920, 1080, 30), f("avc", "avc1.640028", 1920, 1080, 30), f("av1", "av01", 1920, 1080, 30), hls, hdr, f("4k", "vp9", 3840, 2160, 30)}, "avc"},
+		{"60 fps only", sd, []format{sd, f("60", "avc1.64002A", 1920, 1080, 60)}, "60"},
+		{"30 over 60 fps", sd, []format{f("60", "avc1", 1920, 1080, 60), f("30", "avc1", 1920, 1080, 30)}, "30"},
+		{"no H.264", sd, []format{sd, f("1440", "vp9", 2560, 1440, 30), f("vp9", "vp9", 1920, 1080, 30)}, "vp9"},
+		{"wide", f("sd", "avc1", 1280, 534, 24), []format{f("wide", "avc1", 1920, 800, 24), f("4k", "vp9", 3840, 1600, 24)}, "wide"},
+		{"vertical", f("sd", "avc1", 360, 640, 30), []format{f("480", "avc1", 480, 854, 30), f("720", "avc1", 720, 1280, 30), f("1080", "avc1", 1080, 1920, 30)}, "720"},
+	} {
+		want := c.want
+		if want != "" {
+			want = "https://v.example/" + want
+		}
+		if got := fullHD(c.formats, c.sd); got != want {
+			t.Errorf("%s: %q, want %q", c.name, got, want)
+		}
+	}
+
+	s, _, err := parseResolve([]byte(`{
+		"requested_formats": [{"url": "https://v.example/sd", "protocol": "https", "width": 1280, "height": 720},
+			{"url": "https://v.example/audio", "protocol": "https"}],
+		"formats": [{"url": "https://v.example/hd", "protocol": "https", "vcodec": "avc1.640028", "dynamic_range": "SDR", "width": 1920, "height": 1080, "fps": 25}]
+	}`))
+	if want := (Stream{Video: "https://v.example/sd", Audio: "https://v.example/audio", FullHD: "https://v.example/hd"}); err != nil || s != want {
+		t.Errorf("stream = %+v, %v, want %+v", s, err, want)
+	}
+	if s.limit(1080) != 1080 || s.limit(540) != 540 || s.picture(1080) != s.FullHD || s.picture(720) != s.Video {
+		t.Errorf("%+v does not use its 1080p picture at 1080p only", s)
+	}
+	s.FullHD = ""
+	if s.limit(1080) != 720 || s.limit(540) != 540 || s.picture(1080) != s.Video {
+		t.Error("1080p without a picture for it")
+	}
+}
+
 func TestHeatmap(t *testing.T) {
 	// Four segments of 25 s, the most replayed one at half of the top value.
 	segments := []segment{{0, 25, 0.5}, {25, 50, 0.25}, {50, 75, 0}, {75, 100, 0.125}}
@@ -96,6 +152,10 @@ func TestFFmpegArgs(t *testing.T) {
 		if !strings.Contains(args, part) {
 			t.Errorf("args lack %q:\n%s", part, args)
 		}
+	}
+	args = strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A", FullHD: "F"}, 0, 50, 1080, false), " ")
+	if !strings.Contains(args, "-i F ") || strings.Contains(args, "-i V ") || !strings.Contains(args, "-i A ") || !strings.Contains(args, "scale=1920:1080:") {
+		t.Errorf("1080p:\n%s", args)
 	}
 	if strings.Contains(args, "audiotoolbox") {
 		t.Errorf("the decoder plays the sound itself:\n%s", args)
@@ -179,6 +239,38 @@ func TestLivePlayback(t *testing.T) {
 	if size := <-frames; size != [2]int{960, 540} {
 		t.Errorf("frames of %v after changing to 540p", size)
 	}
+
+	// The full screen takes a video that plays up to 1080p, at full speed.
+	if stream.FullHD == "" {
+		t.Fatal("the video has no 1080p")
+	}
+	p.SetQuality(1080)
+	waitStarted(t, p)
+	for len(frames) > 0 {
+		<-frames
+	}
+	time.Sleep(2 * time.Second)
+	if n := len(frames); n < 40 || n > 2*maxFrameRate+10 {
+		t.Errorf("%d frames in ~2 s at 1080p, want 48 to %d", n, 2*maxFrameRate)
+	}
+	if size := <-frames; size != [2]int{1920, 1080} {
+		t.Errorf("frames of %v at 1080p", size)
+	}
+
+	// When YouTube refuses the 1080p picture, the video goes on at 720p.
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer refuse.Close()
+	bad := stream
+	bad.FullHD = refuse.URL
+	if err := p.Play(v, bad, 20, 1080); err != nil {
+		t.Fatalf("Play: %v", err)
+	}
+	waitStarted(t, p)
+	if q := p.Status().Quality; q != 720 {
+		t.Errorf("playing at %v without the 1080p picture", q)
+	}
 	p.Stop()
 	if s := p.Status(); s.Active() {
 		t.Errorf("still active after Stop: %+v", s)
@@ -199,11 +291,12 @@ func waitStarted(t *testing.T, p *Player) {
 
 func TestQuality(t *testing.T) {
 	for _, c := range []struct {
-		px   int
-		want Quality
-	}{{0, 360}, {300, 360}, {360, 360}, {361, 540}, {540, 540}, {600, 720}, {720, 720}, {2000, 720}} {
-		if got := QualityFor(c.px); got != c.want {
-			t.Errorf("QualityFor(%d) = %v, want %v", c.px, got, c.want)
+		px            int
+		highest, want Quality
+	}{{0, 1080, 360}, {300, 1080, 360}, {360, 1080, 360}, {361, 1080, 540}, {540, 1080, 540}, {600, 1080, 720}, {720, 1080, 720},
+		{721, 1080, 1080}, {2000, 1080, 1080}, {540, 720, 540}, {1000, 720, 720}, {2000, 720, 720}} {
+		if got := QualityFor(c.px, c.highest); got != c.want {
+			t.Errorf("QualityFor(%d, %v) = %v, want %v", c.px, c.highest, got, c.want)
 		}
 	}
 	if w, h := Quality(540).Size(); w != 960 || h != 540 {

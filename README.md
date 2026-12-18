@@ -80,7 +80,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 **Watching**
 
 - **The video inside the terminal** — in Ghostty and Kitty; other terminals play the audio only
-- **Up to 720p** — chosen from the size of the panel, or set with `o`: auto, 360p, 540p, 720p (remembered)
+- **Up to 1080p** — chosen from the size of the picture, with 1080p kept for the full screen, or set with `o`: auto, 360p, 540p, 720p, 1080p (remembered)
 - **Smooth playback** — up to 30 fps, each frame shown on a steady clock
 - **Full screen video** — press `z` and the video grows to the whole window, and back
 - **Plays the rest of the list** — the results after the video play next, and Up Next shows them
@@ -241,7 +241,7 @@ Press `?` in the player to see them all.
 | `1` `2` `3` | Searches / Channels / History |
 | `f` | Filter the searches (in Searches) |
 | `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a video is loaded |
-| `o` | Video quality: auto / 360p / 540p / 720p |
+| `o` | Video quality: auto / 360p / 540p / 720p / 1080p |
 | `z` / `Esc` | Video full screen / back |
 | `x` | Stop the video |
 

@@ -85,7 +85,7 @@ func (c *Cache) Len() int { return len(c.entries) }
 // parameter: the earliest one. It is the zero time when one does not say.
 func (s Stream) Expiry() time.Time {
 	var first time.Time
-	for _, raw := range []string{s.Video, s.Audio} {
+	for _, raw := range []string{s.Video, s.Audio, s.FullHD} {
 		if raw == "" {
 			continue
 		}
