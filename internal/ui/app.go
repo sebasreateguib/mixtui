@@ -991,14 +991,12 @@ func (a App) render() string {
 	}
 
 	var lines []string
-	full := a.fullVisualizer() && !a.visAnim.active
 	switch {
-	case full:
+	case a.fullVisualizer() && !a.visAnim.active:
 		vis := panels.RenderVisualizerPanel(a.width, a.layout.bodyH, a.visLevels, a.visualizerNotice(),
 			panels.VisualizerStyle(a.config.VisualizerStyle), a.visMotion, true, 0)
 		lines = a.fade(strings.Split(vis, "\n"))
 	case a.fullVideo() && !a.yt.anim.active:
-		full = true
 		box, pic := a.videoTarget()
 		lines = a.fade(a.videoBoxLines(box, pic))
 	default:
@@ -1015,7 +1013,7 @@ func (a App) render() string {
 			panels.VisualizerStyle(a.config.VisualizerStyle), a.visMotion, a.visFull, bars)
 		lines = panels.Place(lines, a.fade(strings.Split(vis, "\n")), r.x, r.y, a.width)
 	}
-	withTrack := !a.layout.wide() || full
+	withTrack := a.playerHasTrack()
 	np := a.shownNowPlaying()
 	quality := a.fullVideoQuality()
 	lines = append(lines, a.fade(a.cache.player.get(playerKey{a.width, np, withTrack, quality}, func() []string {

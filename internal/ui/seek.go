@@ -29,9 +29,16 @@ func (a App) shownNowPlaying() models.NowPlaying {
 	return np
 }
 
+// playerHasTrack reports whether the player bar has the name of the track: the
+// Now Playing panel, which shows it, is not on screen in narrow windows nor in
+// full screen.
+func (a App) playerHasTrack() bool {
+	return !a.layout.wide() || a.fullVisualizer() && !a.visAnim.active || a.fullVideo() && !a.yt.anim.active
+}
+
 // playerBar locates the progress bar on the screen.
 func (a App) playerBar() (x, y, width int) {
-	line := newPlayerLine(a.shownNowPlaying(), a.width, !a.layout.wide())
+	line := newPlayerLine(a.shownNowPlaying(), a.width, a.playerHasTrack())
 	// 1: the frame's border.
 	return 1 + line.barX, a.layout.bodyH + 1, line.barW
 }

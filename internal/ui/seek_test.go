@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/youtube"
 )
 
 func mouse(x, y int, action tea.MouseAction) tea.MouseMsg {
@@ -57,6 +58,36 @@ func TestSeekHeadFollowsTheMouse(t *testing.T) {
 			a = send(t, a, mouse(-5, 0, tea.MouseActionMotion))
 			if a.seek.target != 0 {
 				t.Fatalf("seeking before the start: %v", a.seek.target)
+			}
+		}
+	}
+}
+
+// In full screen the bar has the name of the track before it, which moves it.
+func TestSeekInFullScreen(t *testing.T) {
+	visualizer := filledApp(t)
+	visualizer.visFull = true
+	visualizer.relayout()
+
+	video := send(t, filledApp(t), press("y"))
+	video = send(t, video, ytSearchMsg{seq: video.yt.searchSeq, query: "q", videos: []youtube.Video{{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}}})
+	video = send(t, video, press("enter"))
+	video = finishVideoAnim(t, send(t, video, press("z")))
+	video.yt.pending = nil // as if the player had it
+	video.yt.status = youtube.Status{Video: video.yt.queue[0], State: youtube.Playing, Quality: 720}
+
+	for name, a := range map[string]App{"visualizer": visualizer, "video": video} {
+		if !a.fullVisualizer() && !a.fullVideo() {
+			t.Fatalf("%s: not in full screen", name)
+		}
+		x, y, w := a.playerBar()
+		for _, col := range []int{x, x + w/2} {
+			b := send(t, a, mouse(col, y, tea.MouseActionPress))
+			if !b.seek.dragging {
+				t.Fatalf("%s: a click on the bar does not seek", name)
+			}
+			if got := headColumn(t, b); got != col {
+				t.Errorf("%s: mouse at %d, head at %d", name, col, got)
 			}
 		}
 	}
