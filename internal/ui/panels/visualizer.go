@@ -338,25 +338,30 @@ func renderStretchedBars(cv *vcanvas, levels []byte, n int, labels bool, colorOf
 // around a centre line, under a station header.
 func renderHeadUnit(levels []byte, width, height int) string {
 	cv := newCanvas(width, height)
-	green := "#56F08A"
-	cv.text(max(0, (width-len("FM 98.5 ▪ SPECTRUM ▪ AUTO"))/2), 0, "FM 98.5 ▪ SPECTRUM ▪ AUTO", green)
+	palette, axisColor := []string{"#56F08A", "#C7F464", "#F4D35E"}, "#2F5D41"
+	if theme.Base != "" {
+		accent := string(theme.Accent)
+		// Lighter shades of it: some accents turn gray on the way to Mid.
+		palette = []string{accent, blend(accent, theme.Ink.Dark, 0.35), blend(accent, theme.Ink.Dark, 0.7)}
+		axisColor = blend(theme.Base, accent, 0.35)
+	}
+	cv.text(max(0, (width-len("FM 98.5 ▪ SPECTRUM ▪ AUTO"))/2), 0, "FM 98.5 ▪ SPECTRUM ▪ AUTO", palette[0])
 	body := height - 1
 	if body <= 0 {
 		return cv.String()
 	}
-	palette := []string{"#56F08A", "#C7F464", "#F4D35E"}
 	half := body / 2
 	axis := 1 + half // first row below the upper half
 	if half == 0 {
 		// A single row cannot mirror: draw plain smooth columns.
 		for x := range width {
-			cv.set(x, 1, eighthBlocks[clampInt(smoothAt(levels, x, width)*8/255, 0, 8)], green)
+			cv.set(x, 1, eighthBlocks[clampInt(smoothAt(levels, x, width)*8/255, 0, 8)], palette[0])
 		}
 		return cv.String()
 	}
 	if body%2 == 1 {
 		for x := range width {
-			cv.set(x, axis, '─', "#2F5D41")
+			cv.set(x, axis, '─', axisColor)
 		}
 		axis++
 	}
@@ -391,11 +396,17 @@ func renderAnalogVU(levels []byte, width, height int) string {
 		return cv.String()
 	}
 	amber, dim, red, redDim := "#F6C453", "#3F3F46", "#F04438", "#7F1D1D"
+	ruler, legend := "#A1A1AA", "#71717A"
+	if theme.Base != "" {
+		amber, dim = string(theme.Accent), blend(theme.Base, theme.Label, 0.4)
+		red, redDim = theme.High, blend(theme.Base, theme.High, 0.45)
+		ruler, legend = theme.Label, theme.Label
+	}
 	zone := trackW * 3 / 4
 
 	// Scale ruler across the top.
 	for i := range trackW {
-		ch, color := '─', "#A1A1AA"
+		ch, color := '─', ruler
 		if i%(max(2, trackW/8)) == 0 {
 			ch = '┬'
 		}
@@ -461,7 +472,7 @@ func renderAnalogVU(levels []byte, width, height int) string {
 		if x < next {
 			continue
 		}
-		color := "#71717A"
+		color := legend
 		if m.frac >= 0.75 {
 			color = red
 		}
@@ -474,7 +485,10 @@ func renderAnalogVU(levels []byte, width, height int) string {
 // renderWinamp draws the classic pixel spectrum: narrow bars made of whole
 // cells, green to red from the bottom, each topped by a floating cap.
 func renderWinamp(levels []byte, width, height int) string {
-	palette := []string{"#38E25D", "#B6E43A", "#F8E83C", "#F04438"}
+	palette, capColor := []string{"#38E25D", "#B6E43A", "#F8E83C", "#F04438"}, "#E5E7EB"
+	if theme.Base != "" {
+		palette, capColor = meterPalette(), theme.Ink.Dark
+	}
 	cv := newCanvas(width, height)
 	const barW, gap = 2, 1
 	n := (width + gap) / (barW + gap)
@@ -495,7 +509,7 @@ func renderWinamp(levels []byte, width, height int) string {
 			capY, capCh = 0, '▀'
 		}
 		for k := range barW {
-			cv.set(off+i*(barW+gap)+k, capY, capCh, "#E5E7EB")
+			cv.set(off+i*(barW+gap)+k, capY, capCh, capColor)
 		}
 	}
 	return cv.String()
@@ -574,7 +588,19 @@ func renderOutrun(levels []byte, width, height int, scroll float64) string {
 		grid      = rgb{255, 40, 200}
 		gridFar   = rgb{190, 30, 160}
 		horizon   = rgb{255, 90, 220}
+		sunTop    = rgb{255, 236, 110}
+		sunBottom = rgb{255, 50, 150}
 	)
+	if theme.Base != "" { // the same scene, at dusk in the theme
+		accent := string(theme.Accent)
+		skyTop, skyBottom = hexRGB(theme.Base), hexRGB(blend(theme.Base, theme.High, 0.4))
+		ground = hexRGB(blend("#000000", theme.Base, 0.6))
+		mountain = hexRGB(blend("#000000", theme.Base, 0.7))
+		neon, neonDim = hexRGB(accent), hexRGB(blend(theme.Base, accent, 0.65))
+		grid, gridFar = hexRGB(theme.High), hexRGB(blend(theme.Base, theme.High, 0.7))
+		horizon = hexRGB(blend(theme.High, theme.Ink.Dark, 0.3))
+		sunTop, sunBottom = hexRGB(theme.Mid), hexRGB(theme.High)
+	}
 	const ridgePoints = 48
 
 	cv := newCanvas(width, height)
@@ -619,7 +645,7 @@ func renderOutrun(levels []byte, width, height int, scroll float64) string {
 		}
 		if !cut {
 			half := math.Sqrt(max(0, sr*sr-(y-sy)*(y-sy)))
-			dots.rect(sx-half, y, sx+half, y+1, lerpRGB(rgb{255, 236, 110}, rgb{255, 50, 150}, depth))
+			dots.rect(sx-half, y, sx+half, y+1, lerpRGB(sunTop, sunBottom, depth))
 		}
 	}
 
@@ -692,6 +718,21 @@ func renderOutrun(levels []byte, width, height int, scroll float64) string {
 type rgb [3]uint8
 
 func (c rgb) hex() string { return fmt.Sprintf("#%02X%02X%02X", c[0], c[1], c[2]) }
+
+// hexRGB reads a #RRGGBB color.
+func hexRGB(hex string) rgb {
+	v, _ := strconv.ParseUint(hex[1:], 16, 32)
+	return rgb{uint8(v >> 16), uint8(v >> 8), uint8(v)}
+}
+
+// blend is the color p of the way from one to another, both in hex.
+func blend(from, to string, p float64) string { return gradient([]string{from, to}, p) }
+
+// meterPalette is the theme's colors for a meter in four steps, from quiet to
+// loud.
+func meterPalette() []string {
+	return []string{theme.Low, blend(theme.Low, theme.Mid, 0.5), theme.Mid, theme.High}
+}
 
 func lerpRGB(a, b rgb, t float64) rgb {
 	t = max(0, min(1, t))
@@ -833,13 +874,18 @@ func renderRackEQ(levels []byte, width, height int) string {
 	chW := max(1, (width+1)/n-1)
 	off := (width - (n*(chW+1) - 1)) / 2
 	palette := []string{"#3BE477", "#C8E83E", "#FFB52E", "#FF4B3E"}
+	unlit, legend := "#26262E", "#71717A"
+	if theme.Base != "" {
+		palette = meterPalette()
+		unlit, legend = blend(theme.Base, theme.Label, 0.2), theme.Label
+	}
 	labels := []string{"31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"}
 	for i := range n {
 		lit := (groupLevel(levels, i, n)*segs + 254) / 255
 		x0 := off + i*(chW+1)
 		for s := range segs {
 			y := segs - 1 - s
-			color, ch := "#26262E", '▄'
+			color, ch := unlit, '▄'
 			if s < lit {
 				color = palette[clampInt(s*len(palette)/segs, 0, len(palette)-1)]
 			}
@@ -852,7 +898,7 @@ func renderRackEQ(levels []byte, width, height int) string {
 			if len(label) > chW {
 				label = label[:chW]
 			}
-			cv.text(x0+(chW-len(label))/2, height-1, label, "#71717A")
+			cv.text(x0+(chW-len(label))/2, height-1, label, legend)
 		}
 	}
 	return cv.String()

@@ -1,10 +1,16 @@
 package panels
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
+
+	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 func TestVisualizerStylesRenderPanelAtRequestedSize(t *testing.T) {
@@ -162,6 +168,50 @@ func TestStretchedBarsEndAsTheyRest(t *testing.T) {
 			moving := RenderVisualizerPanel(w, 12, levels, "", style, NewMotion(), false, WideBars(w))
 			if rest != moving {
 				t.Errorf("%s at %d: the last frame differs from the panel at rest", style, w)
+			}
+		}
+	}
+}
+
+// Every style takes its colors from the theme. The default one has none of its
+// own, and there each style keeps those it was designed with.
+func TestVisualizerStylesFollowTheTheme(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(profile)
+	defer theme.Apply(theme.Default())
+
+	levels := []byte{10, 70, 180, 255, 120, 35, 200, 80, 140, 20, 220, 90}
+	colors := regexp.MustCompile(`[34]8;2;\d+;\d+;\d+`)
+	for _, style := range visualizerStyles {
+		draw := func(th theme.Theme) []string {
+			theme.Apply(th)
+			motion := NewMotion()
+			for range 20 {
+				motion.Step(style, levels, 0.05, true)
+			}
+			return colors.FindAllString(renderStyle(style, levels, 80, 14, motion, 0), -1)
+		}
+		original := draw(theme.Default())
+		seen := map[string]string{}
+		for _, th := range theme.All() {
+			used := draw(th)
+			if len(used) == 0 {
+				t.Fatalf("%s has no colors in %s", style, th.Title)
+			}
+			key := strings.Join(used, " ")
+			if other, ok := seen[key]; ok {
+				t.Errorf("%s looks the same in %s and %s", style, th.Title, other)
+			}
+			seen[key] = th.Title
+			if th.IsDefault() {
+				continue
+			}
+			for _, c := range used {
+				if slices.Contains(original, c) {
+					t.Errorf("%s keeps %s in %s", style, c, th.Title)
+					break
+				}
 			}
 		}
 	}

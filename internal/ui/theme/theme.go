@@ -28,6 +28,8 @@ var (
 	// for the other styles, and Ink what is the color of the text in them.
 	Low, Mid, High string
 	Ink            lipgloss.AdaptiveColor
+	// Base is the background in hex, empty in the default theme, which has none.
+	Base string
 )
 
 var (
@@ -63,6 +65,7 @@ func Apply(t Theme) {
 		Label, Shade = "#7D838B", "#565C64"
 		Low, Mid, High = "#3FB97C", "#F4C95D", "#FA243C"
 		Ink = lipgloss.AdaptiveColor{Light: "#2B2E33", Dark: "#ECEDEF"}
+		Base = ""
 		Canvas = lipgloss.NewStyle()
 	} else {
 		Accent = lipgloss.Color(t.Accent)
@@ -77,6 +80,7 @@ func Apply(t Theme) {
 		Spectrum = []string{Low, Mid, High}
 		Ink = lipgloss.AdaptiveColor{Light: t.BrightFG, Dark: t.BrightFG}
 		Label, Shade = t.FG, mix(t.BG, t.FG, 0.45)
+		Base = t.BG
 		Canvas = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(t.BrightFG)).
 			Background(lipgloss.Color(t.BG))

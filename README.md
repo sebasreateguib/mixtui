@@ -52,12 +52,12 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 - **Now Playing** — cover, title, artist, album and an audio format badge
 - **Album art** — drawn with Unicode blocks in any terminal, or as the real cover in Ghostty and Kitty (press `i`; the choice is remembered)
-- **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in nine styles (press `v`; the choice is remembered):
+- **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in nine styles that take the colors of the theme (press `v`; the choice is remembered):
 
   | Style | Look |
   |-------|------|
   | Cava | Classic spectrum bars |
-  | BarGraph | Wide bars in a sunset gradient (or the colors of the theme), with the frequency under each |
+  | BarGraph | Wide bars in a gradient, with the frequency under each |
   | HeadUnit | A car-stereo spectrum mirrored around a center line |
   | AnalogVu | Two needle meters over a dB scale, with a red zone |
   | Winamp | The pixel spectrum of old, with floating peak caps |
