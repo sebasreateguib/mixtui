@@ -19,8 +19,9 @@ const (
 	maxFrameRate = 30 // videos with more frames per second are played at this rate
 
 	// A stream URL is refused with 403 for its first seconds: opening it is
-	// tried again this many times, this far apart.
-	maxRetries = 8
+	// tried again this many times, this far apart. It usually takes up to 3;
+	// a URL refused for longer never works, and another one has to be asked for.
+	maxRetries = 5
 	retryDelay = time.Second
 )
 
@@ -41,6 +42,7 @@ type Status struct {
 	Position float64 // seconds
 	Volume   int     // 0-100
 	Quality  Quality
+	Retries  int // times YouTube refused the stream, while Loading
 }
 
 // Active reports whether a video is loaded, playing or not.
@@ -59,6 +61,8 @@ const (
 type Event struct {
 	Kind EventKind
 	Err  error
+	// Refused is a failure because YouTube did not let the stream be opened.
+	Refused bool
 }
 
 // Player plays one video at a time through ffmpeg: the audio goes straight to
@@ -79,8 +83,9 @@ type Player struct {
 	volume    int
 	quality   Quality // of the frames of the next process
 	proc      *process
-	gen       int // grows with every process, so that a late retry is ignored
-	retries   int // of the current start
+	gen       int  // grows with every process, so that a late retry is ignored
+	retries   int  // of the current start
+	known     bool // started by PlayKnown: it is not tried again
 }
 
 // NewPlayer creates a stopped player. onFrame is called from another
@@ -97,7 +102,11 @@ func (p *Player) Events() <-chan Event { return p.events }
 func (p *Player) Status() Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume, Quality: p.quality}
+	st := Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume, Quality: p.quality}
+	if p.state == Loading && !p.known {
+		st.Retries = p.retries
+	}
+	return st
 }
 
 func (p *Player) position() float64 {
@@ -128,7 +137,7 @@ func (p *Player) play(v Video, s Stream, from float64, q Quality, retries int) e
 	defer p.mu.Unlock()
 	p.kill()
 	p.video, p.stream, p.offset, p.quality = v, s, from, q
-	p.retries = retries
+	p.retries, p.known = retries, retries == maxRetries
 	return p.start()
 }
 
@@ -257,7 +266,7 @@ func (p *Player) read(proc *process) {
 			if p.proc == proc && p.state == Loading {
 				p.state = Playing
 				p.startedAt = time.Now()
-				p.retries = 0
+				p.retries, p.known = 0, false
 				p.send(Event{Kind: Started})
 			}
 			p.mu.Unlock()
@@ -273,7 +282,8 @@ func (p *Player) read(proc *process) {
 		return
 	}
 	p.proc = nil
-	if err != nil && first && strings.Contains(err.Error(), "403") && p.retries < maxRetries {
+	refused := err != nil && first && strings.Contains(err.Error(), "403")
+	if refused && p.retries < maxRetries {
 		p.retries++
 		gen := p.gen
 		time.AfterFunc(retryDelay, func() {
@@ -289,7 +299,7 @@ func (p *Player) read(proc *process) {
 	}
 	p.state = Stopped
 	if err != nil {
-		p.send(Event{Kind: Failed, Err: err})
+		p.send(Event{Kind: Failed, Err: err, Refused: refused})
 		return
 	}
 	p.send(Event{Kind: Ended})

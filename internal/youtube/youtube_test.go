@@ -82,7 +82,7 @@ func TestHeatmap(t *testing.T) {
 
 func TestResolveRejectsBadIDs(t *testing.T) {
 	for _, id := range []string{"", "--exec=x", "short", "iAzFA9-1tuw&list=1"} {
-		if _, _, err := Resolve(context.Background(), id); err == nil {
+		if _, _, err := Resolve(context.Background(), id, nil); err == nil {
 			t.Errorf("Resolve(%q) succeeded", id)
 		}
 	}
@@ -127,7 +127,7 @@ func TestLivePlayback(t *testing.T) {
 		t.Fatalf("Search: %v, %d results", err, len(videos))
 	}
 	v := videos[0]
-	stream, _, err := Resolve(ctx, v.ID)
+	stream, _, err := Resolve(ctx, v.ID, nil)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

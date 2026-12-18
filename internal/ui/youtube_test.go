@@ -401,7 +401,7 @@ func TestVideoStreamsAreKept(t *testing.T) {
 	}
 
 	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: []youtube.Video{v}}, press("enter"))
-	a.yt.pending, a.yt.fromCache = nil, v.ID // as if it started from the cache
+	a.yt.pending, a.yt.starting, a.yt.fromCache = nil, v.ID, true // as if it started from the cache
 	a = send(t, a, ytEventMsg(youtube.Event{Kind: youtube.Failed, Err: errors.New("403 Forbidden")}))
 	if _, kept := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); kept || a.yt.pending == nil || a.notice != "" {
 		t.Fatalf("not resolved again: kept %v, pending %v, notice %q", kept, a.yt.pending != nil, a.notice)
@@ -486,7 +486,7 @@ func TestFullVideo(t *testing.T) {
 	checkScreen(t, a)
 	a = finishVideoAnim(t, a)
 	screen := checkScreen(t, a)
-	if strings.Contains(screen, "Searches") || strings.Contains(screen, "Up Next") || !strings.Contains(screen, "needs Ghostty") {
+	if strings.Contains(screen, "Searches") || strings.Contains(screen, "Up Next") || !strings.Contains(screen, "Contacting YouTube") {
 		t.Fatalf("full screen video shows the panels:\n%s", screen)
 	}
 	panelH, cols, rows := a.videoArea()

@@ -23,6 +23,10 @@ type Config struct {
 	// or empty to choose it from the size of the video panel.
 	VideoQuality string `json:"video_quality,omitempty"`
 
+	// VideoLoad is how long YouTube videos take to start, in seconds from each
+	// stage (see youtube.Estimates).
+	VideoLoad []float64 `json:"video_load,omitempty"`
+
 	// Playing is the last track the player started, and the list it is from.
 	// Music does not go on with that list by itself, so after a restart the
 	// player takes over again if the track is still playing.

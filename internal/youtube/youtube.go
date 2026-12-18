@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os/exec"
 	"regexp"
@@ -117,16 +118,18 @@ func parseSearch(out []byte) []Video {
 }
 
 // Resolve returns the stream URLs of a video, which expire after a few hours,
-// and its stats. Both come from the same request to YouTube.
-func Resolve(ctx context.Context, id string) (Stream, models.VideoStats, error) {
+// and its stats. Both come from the same request to YouTube. onStage is told,
+// from another goroutine, each stage that starts.
+func Resolve(ctx context.Context, id string, onStage func(Stage)) (Stream, models.VideoStats, error) {
 	if !videoID.MatchString(id) {
 		return Stream{}, models.VideoStats{}, fmt.Errorf("invalid video id %q", id)
 	}
-	out, err := ytdlp(ctx, "--no-playlist", "-f", streamFormat, "--dump-json", "https://www.youtube.com/watch?v="+id)
+	out := resolveOutput{onStage: onStage}
+	err := runYTDLP(ctx, &out, "--no-quiet", "--no-playlist", "-f", streamFormat, "--dump-json", "https://www.youtube.com/watch?v="+id)
 	if err != nil {
 		return Stream{}, models.VideoStats{}, err
 	}
-	return parseResolve(out)
+	return parseResolve(out.result())
 }
 
 // resolveEntry is the part of yt-dlp's JSON that Resolve uses. A format made
@@ -205,18 +208,23 @@ func parseResolve(out []byte) (Stream, models.VideoStats, error) {
 }
 
 func ytdlp(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "yt-dlp", append([]string{"--no-warnings", "--quiet"}, args...)...)
+	var out bytes.Buffer
+	err := runYTDLP(ctx, &out, append([]string{"--quiet"}, args...)...)
+	return out.Bytes(), err
+}
+
+func runYTDLP(ctx context.Context, out io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, "yt-dlp", append([]string{"--no-warnings"}, args...)...)
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
+	cmd.Stdout, cmd.Stderr = out, &stderr
+	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, errors.New("yt-dlp is not installed: brew install yt-dlp")
+			return errors.New("yt-dlp is not installed: brew install yt-dlp")
 		}
 		if msg := audio.LastLine(stderr.String()); msg != "" {
-			return nil, errors.New(strings.TrimPrefix(msg, "ERROR: "))
+			return errors.New(strings.TrimPrefix(msg, "ERROR: "))
 		}
-		return nil, err
+		return err
 	}
-	return out, nil
+	return nil
 }

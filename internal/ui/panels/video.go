@@ -16,8 +16,9 @@ const ScreenBorder = 1
 // frame of its own that sets it apart from the panels, or a message.
 type VideoView struct {
 	Title, Channel string
-	Message        string // shown instead of the picture
-	Quality        string // shown in the title, such as "720p"
+	Message        string  // shown instead of the picture
+	Quality        string  // shown in the title, such as "720p"
+	Loader         *Loader // shown instead of Message
 
 	// The picture takes Cols x Rows cells, inside its frame. ImageID is its
 	// image in the terminal, 0 while there is none: Message is then shown
@@ -50,6 +51,9 @@ func (v VideoView) Render(width, height int) string {
 			text = v.Title
 		}
 		lines := message(text, inner, rows)
+		if v.Loader != nil && !v.Faded {
+			lines = v.Loader.Lines(inner, rows)
+		}
 		if v.Faded {
 			lines = Fade(lines)
 		}
@@ -65,6 +69,9 @@ func (v VideoView) Render(width, height int) string {
 			text = ""
 		}
 		picture = message(text, v.Cols, v.Rows)
+		if v.Loader != nil && !v.Faded {
+			picture = v.Loader.Lines(v.Cols, v.Rows)
+		}
 	}
 	border := theme.Dim
 	if v.Faded {

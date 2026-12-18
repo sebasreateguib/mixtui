@@ -234,6 +234,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, favori
 		radio:           newRadioState(favorites),
 		lyrics:          lyricsState{client: lyrics.NewClient()},
 	}
+	app.yt.estimates = youtube.ParseEstimates(cfg.VideoLoad)
 	app.context = trackContext{kind: kindLibrary}
 	app.tracks.SetLoading(kindLibrary, app.context.title())
 	app.setPlaylists(nil)
@@ -716,6 +717,7 @@ func (a App) Init() tea.Cmd {
 		tickCmd(),
 		a.waitVisualizer(),
 		a.waitYouTube(),
+		a.waitYTStage(),
 		a.waitRadio(),
 		waitMediaKeys(),
 		waitMusic(),
@@ -850,6 +852,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ytSearchMsg:
 		a.receiveYTSearch(msg)
+
+	case ytStageMsg:
+		a.receiveYTStage(msg)
+		cmds = append(cmds, a.waitYTStage())
+
+	case ytLoadAnimMsg:
+		cmds = append(cmds, a.stepLoad())
 
 	case ytThumbMsg:
 		cmds = append(cmds, a.receiveYTThumb(msg))

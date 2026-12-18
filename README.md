@@ -92,6 +92,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 - **Now Playing** — the thumbnail, cropped square like an album cover, with the channel, subscribers, views, likes and upload date
 - **Quick to start again** — the streams of the latest videos are kept while they work, so playing one again starts at once
 - **Works with Bluetooth headphones** — the sound keeps playing on AirPods after a pause, a seek or a change of quality
+- **A loader that knows** — while a video starts, a bar shows the step it is at and about how long is left; the estimate learns from your own connection
 
 ### Radio mode
 

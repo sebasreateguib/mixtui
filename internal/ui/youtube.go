@@ -60,7 +60,14 @@ type ytState struct {
 	pending    *youtube.Video    // being resolved, before the player has it
 	resolveSeq int
 	resolved   *youtube.Cache // streams of the latest videos, while they work
-	fromCache  string         // video started from resolved, until its first frame
+	starting   string         // video the player has, until its first frame
+	fromCache  bool           // it was started from resolved
+	renewed    bool           // its stream was refused, and asked for again
+
+	load      youtube.Load // the video on its way to its first frame
+	loadMoves bool         // the frames of the loader are coming
+	estimates youtube.Estimates
+	stages    chan ytStageMsg
 
 	// Thumbnail of the video thumbFor, shown as its artwork. Only the
 	// latest one is kept on disk.
@@ -105,6 +112,7 @@ func newYTState(images, frameFiles bool, history config.History) ytState {
 		upNext:   panels.NewQueuePanel(),
 		cached:   map[string][]youtube.Video{},
 		resolved: youtube.NewCache(),
+		stages:   make(chan ytStageMsg, 16),
 	}
 	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
 	if images {
@@ -254,8 +262,13 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	a.showVideoQueue()
 	v := queue[index]
 	a.yt.pending = &v
-	a.yt.fromCache = ""
+	a.yt.starting, a.yt.renewed = "", false
 	a.yt.resolveSeq++
+	stage := youtube.StageStart
+	if _, ok := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); ok {
+		stage = youtube.StageReopen
+	}
+	a.yt.load = youtube.NewLoad(a.yt.estimates, stage, time.Now())
 	refresh := a.refreshYouTube()
 	thumb := a.fetchThumbnail(v.ID)
 	resolve := a.resolveVideo(v, a.yt.resolveSeq)
@@ -273,10 +286,17 @@ func (a *App) resolveVideo(v youtube.Video, seq int) tea.Cmd {
 			return ytResolvedMsg{seq: seq, video: v, stream: r.Stream, stats: r.Stats, cached: true}
 		}
 	}
+	stages := a.yt.stages
+	onStage := func(s youtube.Stage) {
+		select {
+		case stages <- ytStageMsg{seq, s}:
+		default: // the loader can do without it
+		}
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
 		defer cancel()
-		stream, stats, err := youtube.Resolve(ctx, v.ID)
+		stream, stats, err := youtube.Resolve(ctx, v.ID, onStage)
 		return ytResolvedMsg{seq: seq, video: v, stream: stream, stats: stats, err: err}
 	}
 }
@@ -319,6 +339,7 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 		return nil // another video was chosen, or it was stopped
 	}
 	a.yt.pending = nil
+	a.yt.load.Enter(youtube.StageOpen, time.Now())
 	err := msg.err
 	if err == nil {
 		v := msg.video
@@ -328,9 +349,9 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 			v.Stats.Views = views // from the search
 		}
 		play := a.yt.player.Play
+		a.yt.starting, a.yt.fromCache = v.ID, msg.cached
 		if msg.cached {
 			play = a.yt.player.PlayKnown
-			a.yt.fromCache = v.ID
 		} else if !v.Live {
 			r := youtube.Resolved{Stream: msg.stream, Stats: v.Stats, Expires: msg.stream.Expiry()}
 			a.yt.resolved.Put(v.ID, r, time.Now())
@@ -344,19 +365,35 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 	return a.refreshYouTube()
 }
 
-// receiveYTEvent moves on to the next video at the end of one. A video
-// started from the cache that fails before its first frame is resolved again,
-// once: its URLs may not work from this network anymore.
+// renewVideo asks YouTube for the stream of the current video again, because
+// the one it gave does not work.
+func (a *App) renewVideo() tea.Cmd {
+	v := a.yt.queue[a.yt.index]
+	a.yt.resolved.Drop(v.ID)
+	a.yt.pending = &v
+	a.yt.starting, a.yt.renewed = "", true
+	a.yt.resolveSeq++
+	a.yt.load.Restart(time.Now())
+	return tea.Batch(a.resolveVideo(v, a.yt.resolveSeq), a.refreshYouTube())
+}
+
+// receiveYTEvent moves on to the next video at the end of one. A video that
+// fails before its first frame is resolved again, once: the URLs of one from
+// the cache may not work from this network anymore, and YouTube sometimes gives
+// URLs that never do.
 func (a *App) receiveYTEvent(e youtube.Event) tea.Cmd {
 	var cmd tea.Cmd
 	switch e.Kind {
 	case youtube.Started:
-		a.yt.fromCache = ""
+		a.yt.starting = ""
 	case youtube.Failed:
-		if id := a.yt.fromCache; id != "" && a.yt.index < len(a.yt.queue) && a.yt.queue[a.yt.index].ID == id {
-			a.yt.resolved.Drop(id)
-			return tea.Batch(a.playVideo(a.yt.queue, a.yt.index), a.waitYouTube())
+		if id := a.yt.starting; id != "" && a.yt.index < len(a.yt.queue) && a.yt.queue[a.yt.index].ID == id &&
+			(a.yt.fromCache || e.Refused && !a.yt.renewed) {
+			return tea.Batch(a.renewVideo(), a.waitYouTube())
 		}
+		// Its URLs do not have to be tried the next time.
+		a.yt.resolved.Drop(a.yt.starting)
+		a.yt.starting = ""
 	}
 	switch e.Kind {
 	case youtube.Ended:
@@ -380,7 +417,7 @@ func (a *App) stopYouTube() tea.Cmd {
 		return nil
 	}
 	a.yt.pending = nil
-	a.yt.fromCache = ""
+	a.yt.starting = ""
 	a.yt.resolveSeq++
 	a.yt.player.Stop()
 	if a.yt.video != nil {
@@ -393,6 +430,7 @@ func (a *App) stopYouTube() tea.Cmd {
 func (a *App) refreshYouTube() tea.Cmd {
 	wasActive := a.ytActive()
 	a.yt.status = a.yt.player.Status()
+	load := a.followLoad(time.Now())
 	if a.yt.full && !a.ytActive() {
 		a.yt.full = false // the video ended: the panels come back
 		a.yt.anim = videoTransition{}
@@ -401,9 +439,9 @@ func (a *App) refreshYouTube() tea.Cmd {
 	a.markCurrentVideo()
 	a.syncNowPlayingPanel()
 	if wasActive != a.ytActive() || a.ytActive() {
-		return a.syncImage() // the artwork of Apple Music goes, or comes back
+		return tea.Batch(load, a.syncImage()) // the artwork of Apple Music goes, or comes back
 	}
-	return nil
+	return load
 }
 
 func (a *App) markCurrentVideo() {
@@ -673,10 +711,12 @@ func (a App) videoBoxLines(box, pic rect) []string {
 	lines := make([]string, box.h)
 	text := ""
 	switch {
+	case np.State == models.StateLoading:
+		if !a.faded() {
+			lines = a.loader(time.Now()).Lines(box.w, box.h)
+		}
 	case a.yt.video == nil:
 		text = "Playing the audio - the picture needs Ghostty or Kitty"
-	case np.State == models.StateLoading:
-		text = "Loading…"
 	case a.faded() || pic.w <= 0 || pic.h <= 0:
 		// The picture is hidden behind popups.
 	default:
@@ -721,11 +761,13 @@ func (a App) videoPanel(height, cols, rows int) []string {
 	switch {
 	case !a.ytActive():
 		view.Message = "Press / to search YouTube"
+	case np.State == models.StateLoading:
+		view.Loader = a.loader(time.Now())
+		if a.yt.video != nil {
+			view.Cols, view.Rows = cols, rows // the frame, empty
+		}
 	case a.yt.video == nil:
 		view.Message = "Playing the audio - the picture needs Ghostty or Kitty"
-	case np.State == models.StateLoading:
-		view.Message = "Loading…"
-		view.Cols, view.Rows = cols, rows // the frame, empty
 	case a.yt.anim.active:
 		view.Cols, view.Rows = cols, rows // the picture is in the box that moves
 	default:
