@@ -8,20 +8,11 @@ import (
 )
 
 func TestVisualizerStylesRenderPanelAtRequestedSize(t *testing.T) {
-	styles := []VisualizerStyle{
-		VisualizerCava,
-		VisualizerBarGraph,
-		VisualizerHeadUnit,
-		VisualizerAnalogVU,
-		VisualizerWinamp,
-		VisualizerOutrun,
-		VisualizerRackEQ,
-	}
 	levels := []byte{10, 70, 180, 255, 120, 35, 200, 80}
 
-	for _, style := range styles {
+	for _, style := range visualizerStyles {
 		t.Run(string(style), func(t *testing.T) {
-			got := RenderVisualizerPanel(64, 8, levels, "", style, 0.3, false, 0)
+			got := RenderVisualizerPanel(64, 8, levels, "", style, NewMotion(), false, 0)
 			lines := strings.Split(got, "\n")
 			if len(lines) != 8 {
 				t.Fatalf("got %d rows, want 8", len(lines))
@@ -42,8 +33,8 @@ func TestVisualizerStyleCycle(t *testing.T) {
 	if got := NextVisualizerStyle(string(VisualizerCava)); got != VisualizerBarGraph {
 		t.Fatalf("next style after Cava = %q, want %q", got, VisualizerBarGraph)
 	}
-	if got := NextVisualizerStyle(string(VisualizerRackEQ)); got != VisualizerCava {
-		t.Fatalf("next style after RackEq = %q, want %q", got, VisualizerCava)
+	if got := NextVisualizerStyle(string(VisualizerYinYang)); got != VisualizerCava {
+		t.Fatalf("next style after YinYang = %q, want %q", got, VisualizerCava)
 	}
 	if got := NextVisualizerStyle("invalid"); got != VisualizerBarGraph {
 		t.Fatalf("next style after invalid value = %q, want %q", got, VisualizerBarGraph)
@@ -57,7 +48,7 @@ func TestVisualizerStylesLookDifferent(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{60, 4}, {60, 6}, {60, 10}, {120, 8}} {
 		seen := map[string]VisualizerStyle{}
 		for _, style := range visualizerStyles {
-			body := renderStyle(style, levels, size.w, size.h, 0.4, 0)
+			body := renderStyle(style, levels, size.w, size.h, NewMotion(), 0)
 			lines := strings.Split(body, "\n")
 			if len(lines) != size.h {
 				t.Fatalf("%s %dx%d: got %d rows", style, size.w, size.h, len(lines))
@@ -80,7 +71,7 @@ func TestVisualizerStylesLookDifferent(t *testing.T) {
 func TestCavaLooksLikeBarGraphWithoutNumbers(t *testing.T) {
 	levels := []byte{10, 70, 180, 255, 120, 35, 200, 80, 140, 20, 220, 90}
 	const w, h = 60, 8
-	cava := renderStyle(VisualizerCava, levels, w, h, 0, 0)
+	cava := renderStyle(VisualizerCava, levels, w, h, NewMotion(), 0)
 	lines := strings.Split(cava, "\n")
 	if len(lines) != h {
 		t.Fatalf("got %d rows, want %d", len(lines), h)
@@ -100,7 +91,7 @@ func TestCavaLooksLikeBarGraphWithoutNumbers(t *testing.T) {
 
 	// Same bars as the bar graph: its rows above the labels match cava's
 	// once both have the same height for the bars.
-	graph := strings.Split(ansi.Strip(renderStyle(VisualizerBarGraph, levels, w, h+1, 0, 0)), "\n")
+	graph := strings.Split(ansi.Strip(renderStyle(VisualizerBarGraph, levels, w, h+1, NewMotion(), 0)), "\n")
 	if got := strings.Join(graph[:h], "\n"); got != plain {
 		t.Errorf("cava bars differ from the bar graph's:\ncava:\n%s\nbar graph:\n%s", plain, got)
 	}
@@ -113,7 +104,7 @@ func TestVisualizerStylesHandleNoAudioAndTinySizes(t *testing.T) {
 	for _, style := range visualizerStyles {
 		for _, levels := range [][]byte{nil, {0, 0, 0}, {255}} {
 			for _, size := range []struct{ w, h int }{{1, 1}, {5, 2}, {12, 3}, {30, 4}} {
-				body := renderStyle(style, levels, size.w, size.h, 0, 0)
+				body := renderStyle(style, levels, size.w, size.h, NewMotion(), 0)
 				if got := strings.Count(body, "\n") + 1; got != size.h {
 					t.Errorf("%s %dx%d levels=%v: got %d rows", style, size.w, size.h, levels, got)
 				}
@@ -145,7 +136,7 @@ func TestStretchedBarsKeepTheirCount(t *testing.T) {
 	}
 	const bars, h = 14, 6
 	for w := 69; w <= 290; w += 3 {
-		body := renderStyle(VisualizerCava, levels, w, h, 0, bars)
+		body := renderStyle(VisualizerCava, levels, w, h, NewMotion(), bars)
 		lines := strings.Split(body, "\n")
 		if len(lines) != h {
 			t.Fatalf("width %d: %d rows", w, len(lines))
@@ -167,8 +158,8 @@ func TestStretchedBarsEndAsTheyRest(t *testing.T) {
 	levels := []byte{10, 70, 180, 255, 120, 35, 200, 80, 140, 20, 220, 90}
 	for _, style := range []VisualizerStyle{VisualizerCava, VisualizerBarGraph} {
 		for _, w := range []int{70, 100, 289} {
-			rest := RenderVisualizerPanel(w, 12, levels, "", style, 0, false, 0)
-			moving := RenderVisualizerPanel(w, 12, levels, "", style, 0, false, WideBars(w))
+			rest := RenderVisualizerPanel(w, 12, levels, "", style, NewMotion(), false, 0)
+			moving := RenderVisualizerPanel(w, 12, levels, "", style, NewMotion(), false, WideBars(w))
 			if rest != moving {
 				t.Errorf("%s at %d: the last frame differs from the panel at rest", style, w)
 			}

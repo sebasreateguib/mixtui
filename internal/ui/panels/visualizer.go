@@ -21,6 +21,9 @@ const (
 	VisualizerWinamp   VisualizerStyle = "Winamp"
 	VisualizerOutrun   VisualizerStyle = "Outrun"
 	VisualizerRackEQ   VisualizerStyle = "RackEq"
+
+	VisualizerRedSector VisualizerStyle = "RedSector"
+	VisualizerYinYang   VisualizerStyle = "YinYang"
 )
 
 var visualizerStyles = []VisualizerStyle{
@@ -31,6 +34,8 @@ var visualizerStyles = []VisualizerStyle{
 	VisualizerWinamp,
 	VisualizerOutrun,
 	VisualizerRackEQ,
+	VisualizerRedSector,
+	VisualizerYinYang,
 }
 
 func IsVisualizerStyle(style string) bool {
@@ -864,14 +869,10 @@ func VisualizerBars(width int) int {
 	return (inner + 1) / 2
 }
 
-// OutrunScrollPerSec is how many line spacings of the Outrun grid pass per
-// second: the scroll given to the renderers grows by this while playing.
-const OutrunScrollPerSec = 0.55
-
-// renderStyle draws one style into a width x height area. scroll is how far
-// the animated styles have moved, see OutrunScrollPerSec. bars, when above 0,
-// is how many wide bars the Cava and bar graph styles draw, see renderBars.
-func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll float64, bars int) string {
+// renderStyle draws one style into a width x height area. motion is where the
+// animated styles are. bars, when above 0, is how many wide bars the Cava and
+// bar graph styles draw, see renderBars.
+func renderStyle(style VisualizerStyle, levels []byte, width, height int, motion *Motion, bars int) string {
 	switch style {
 	case VisualizerBarGraph:
 		return renderBarGraph(levels, width, height, bars)
@@ -880,11 +881,15 @@ func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll
 	case VisualizerWinamp:
 		return renderWinamp(levels, width, height)
 	case VisualizerOutrun:
-		return renderOutrun(levels, width, height, scroll)
+		return renderOutrun(levels, width, height, motion.outrunScroll())
 	case VisualizerAnalogVU:
 		return renderAnalogVU(levels, width, height)
 	case VisualizerRackEQ:
 		return renderRackEQ(levels, width, height)
+	case VisualizerRedSector:
+		return renderRedSector(&motion.bars, width, height, motion.frame())
+	case VisualizerYinYang:
+		return motion.koi.render(width, height)
 	default:
 		return renderVisualizer(levels, width, height, bars)
 	}
@@ -894,7 +899,7 @@ func renderStyle(style VisualizerStyle, levels []byte, width, height int, scroll
 //
 // bars, when above 0, keeps the count of wide bars while the panel changes
 // size, see renderBars.
-func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, scroll float64, full bool, bars int) string {
+func RenderVisualizerPanel(width, height int, levels []byte, notice string, style VisualizerStyle, motion *Motion, full bool, bars int) string {
 	if !IsVisualizerStyle(string(style)) {
 		style = VisualizerCava
 	}
@@ -908,9 +913,9 @@ func RenderVisualizerPanel(width, height int, levels []byte, notice string, styl
 	}
 	if style == VisualizerOutrun {
 		// It paints its own background, which goes from border to border.
-		return frame.Render(width, height, strings.Split(renderStyle(style, levels, width-2, innerHeight, scroll, bars), "\n"))
+		return frame.Render(width, height, strings.Split(renderStyle(style, levels, width-2, innerHeight, motion, bars), "\n"))
 	}
-	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, scroll, bars), "\n")
+	lines := strings.Split(renderStyle(style, levels, innerWidth, innerHeight, motion, bars), "\n")
 	for i, l := range lines {
 		lines[i] = " " + l
 	}

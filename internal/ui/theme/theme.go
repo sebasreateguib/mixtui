@@ -23,6 +23,10 @@ var (
 	// under it. The visualizer needs them in hex.
 	Spectrum []string
 	Label    string
+	// Low, Mid and High are the quiet, middle and loud parts of the spectrum
+	// for the other styles, and Ink what is the color of the text in them.
+	Low, Mid, High string
+	Ink            lipgloss.AdaptiveColor
 )
 
 var (
@@ -56,6 +60,8 @@ func Apply(t Theme) {
 		BackdropColor = lipgloss.AdaptiveColor{Light: "#CDD1D6", Dark: "#474B53"}
 		Spectrum = defaultSpectrum
 		Label = "#7D838B"
+		Low, Mid, High = "#3FB97C", "#F4C95D", "#FA243C"
+		Ink = lipgloss.AdaptiveColor{Light: "#2B2E33", Dark: "#ECEDEF"}
 		Canvas = lipgloss.NewStyle()
 	} else {
 		Accent = lipgloss.Color(t.Accent)
@@ -66,7 +72,9 @@ func Apply(t Theme) {
 		ActiveBg = lipgloss.Color(mix(t.BG, t.FG, 0.15))
 		PopupBg = lipgloss.Color(mix(t.BG, t.BrightFG, 0.04))
 		BackdropColor = lipgloss.Color(mix(t.BG, t.FG, 0.45))
-		Spectrum = []string{t.Green, t.Yellow, t.Red}
+		Low, Mid, High = t.Green, t.Yellow, t.Red
+		Spectrum = []string{Low, Mid, High}
+		Ink = lipgloss.AdaptiveColor{Light: t.BrightFG, Dark: t.BrightFG}
 		Label = t.FG
 		Canvas = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(t.BrightFG)).

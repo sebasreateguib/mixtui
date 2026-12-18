@@ -52,7 +52,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 
 - **Now Playing** — cover, title, artist, album and an audio format badge
 - **Album art** — drawn with Unicode blocks in any terminal, or as the real cover in Ghostty and Kitty (press `i`; the choice is remembered)
-- **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in seven styles (press `v`; the choice is remembered):
+- **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in nine styles (press `v`; the choice is remembered):
 
   | Style | Look |
   |-------|------|
@@ -63,6 +63,8 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
   | Winamp | The pixel spectrum of old, with floating peak caps |
   | Outrun | A synthwave scene: a striped sun that reacts to the bass, a neon mountain ridge and a scrolling grid |
   | RackEq | A rack equalizer of LED segments |
+  | RedSector | Wireframe bars tumbling in front of a starfield, after an Amiga demo |
+  | YinYang | Two koi circling a lotus that opens with the bass, or swimming along a wave in the small panel |
 
 - **Full screen visualizer** — press `z` and it grows from its panel to the whole window, and back
 - **Themes** — press `t` to see each one as you move through the list, and `Enter` to keep it: Default (the colors of your terminal), Catppuccin, Hackerman, Kanagawa, Matte Black, Neon Blade Runner and Tokyo Night
@@ -311,7 +313,7 @@ go test ./...
 | [Bubbles](https://github.com/charmbracelet/bubbles) | Text input |
 | [x/ansi](https://github.com/charmbracelet/x) | Measuring and cutting styled text |
 | [cava](https://github.com/karlstav/cava) | Audio analysis for the visualizer |
-| [cliamp](https://github.com/bjarneo/cliamp) | The palettes of the themes (MIT, © Bjarne Øverli) |
+| [cliamp](https://github.com/bjarneo/cliamp) | The palettes of the themes and the RedSector and YinYang visualizers (MIT, © Bjarne Øverli) |
 
 <br/>
 
@@ -325,4 +327,4 @@ go test ./...
 
 ## License
 
-MIT — see `LICENSE` for details.
+MIT — see `LICENSE` for details, and `THIRD_PARTY_LICENSES` for the code from other projects.

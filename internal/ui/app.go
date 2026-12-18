@@ -173,10 +173,10 @@ type App struct {
 	visualizer *cava.Visualizer
 	visLevels  []byte
 	visErr     error
-	visHeardAt time.Time // last time audio was heard, or none was expected
-	visFull    bool      // the visualizer takes the whole body
-	visScroll  float64   // how far the animated styles have moved
-	visFrameAt time.Time // last frame from cava, to move them by real time
+	visHeardAt time.Time      // last time audio was heard, or none was expected
+	visFull    bool           // the visualizer takes the whole body
+	visMotion  *panels.Motion // where the animated styles are
+	visFrameAt time.Time      // last frame from cava, to move them by real time
 	visAnim    visTransition
 
 	config          config.Config
@@ -219,6 +219,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 		trackCache:      map[trackContext][]models.Track{},
 		visualizer:      cava.New(),
 		visHeardAt:      time.Now(),
+		visMotion:       panels.NewMotion(),
 		config:          cfg,
 		imagesSupported: imagesSupported,
 		cellRatio:       cellRatio(),
@@ -266,13 +267,6 @@ func (a *App) updateVisualizer(e cava.Event) {
 	if !cava.IsSilent(e.Levels) {
 		a.visHeardAt = now
 	}
-	// Moved by the time between frames, so it goes smoothly at cava's rate;
-	// a long gap (the visualizer was hidden) does not make it jump.
-	if a.isPlaying() && !a.visFrameAt.IsZero() {
-		dt := min(now.Sub(a.visFrameAt).Seconds(), 0.1)
-		a.visScroll = math.Mod(a.visScroll+dt*panels.OutrunScrollPerSec, 1)
-	}
-	a.visFrameAt = now
 	if !a.isPlaying() {
 		// cava hears the whole system: while Music is paused let the bars
 		// fall instead of following other apps.
@@ -285,6 +279,14 @@ func (a *App) updateVisualizer(e cava.Event) {
 		}
 	}
 	a.visLevels = e.Levels
+
+	// Moved by the time between frames, so it goes smoothly at cava's rate;
+	// a long gap (the visualizer was hidden) does not make it jump.
+	if !a.visFrameAt.IsZero() {
+		dt := min(now.Sub(a.visFrameAt).Seconds(), 0.1)
+		a.visMotion.Step(panels.VisualizerStyle(a.config.VisualizerStyle), a.visLevels, dt, a.isPlaying())
+	}
+	a.visFrameAt = now
 }
 
 // visualizerNotice explains an empty visualizer, or returns "".
@@ -924,7 +926,7 @@ func (a App) render() string {
 	switch {
 	case full:
 		vis := panels.RenderVisualizerPanel(a.width, a.layout.bodyH, a.visLevels, a.visualizerNotice(),
-			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, true, 0)
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visMotion, true, 0)
 		lines = a.fade(strings.Split(vis, "\n"))
 	case a.fullVideo() && !a.yt.anim.active:
 		full = true
@@ -941,7 +943,7 @@ func (a App) render() string {
 		// of being laid out again, and shaking, at every frame.
 		bars := panels.WideBars(a.visTarget().w)
 		vis := panels.RenderVisualizerPanel(r.w, r.h, a.visLevels, a.visualizerNotice(),
-			panels.VisualizerStyle(a.config.VisualizerStyle), a.visScroll, a.visFull, bars)
+			panels.VisualizerStyle(a.config.VisualizerStyle), a.visMotion, a.visFull, bars)
 		lines = panels.Place(lines, a.fade(strings.Split(vis, "\n")), r.x, r.y, a.width)
 	}
 	withTrack := !a.layout.wide() || full
@@ -1042,7 +1044,7 @@ func (a App) columns() [][]string {
 			a.visLevels,
 			a.visualizerNotice(),
 			panels.VisualizerStyle(a.config.VisualizerStyle),
-			a.visScroll,
+			a.visMotion,
 			false,
 			0,
 		)
