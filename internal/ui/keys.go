@@ -41,6 +41,17 @@ var helpBindings = []panels.Binding{
 	{Key: "z", Text: "Video full screen / back (also esc)"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
 	{},
+	{Text: "Radio"},
+	{Key: "b", Text: "Show the radio / back to Apple Music"},
+	{Key: "/", Text: "Search stations by name (while it is shown)"},
+	{Key: "enter", Text: "Play the station"},
+	{Key: "1 2 3", Text: "Favorites, countries, genres"},
+	{Key: "f", Text: "Add to favorites / remove"},
+	{Key: "f", Text: "Filter the list (in Countries and Genres)"},
+	{Key: "x", Text: "Stop the radio"},
+	{Key: "R", Text: "Refresh the stations"},
+	{Key: "space n p + -", Text: "Act on the station while one is loaded"},
+	{},
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
 	{Key: "L", Text: "Lyrics in place of Up Next / back"},
@@ -80,8 +91,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case popupTheme:
 		return a.handleThemeKey(key)
 	}
-	if a.filteringSearches() {
-		return a.handleSearchFilterKey(msg)
+	if a.filteringSide() {
+		return a.handleSideFilterKey(msg)
 	}
 	if a.filteringTracks() {
 		return a.handleTrackFilterKey(msg)
@@ -101,9 +112,12 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "/":
 		a.popup = popupSearch
-		if a.yt.on {
+		switch a.source() {
+		case srcYouTube:
 			a.search.SetLabels("Search YouTube", "Video, song or channel…")
-		} else {
+		case srcRadio:
+			a.search.SetLabels("Search stations", "Name of the station…")
+		default:
 			a.search.SetLabels("Search library", "Song, artist or album…")
 		}
 		return a.search.Open()
@@ -112,6 +126,11 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.toggleFullVisualizer(false)
 		}
 		return a.toggleYouTube()
+	case "b":
+		if a.visFull {
+			a.toggleFullVisualizer(false)
+		}
+		return a.toggleRadio()
 	case "z":
 		if a.yt.on {
 			return a.toggleFullVideo(true)
@@ -121,17 +140,16 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.toggleLyrics()
 	case "f":
 		switch {
-		case a.yt.on && a.focus == ytSearches:
-			return a.filterSearches()
+		case a.filterableSide() != nil:
+			a.filterSide()
+		case a.radio.on:
+			return a.toggleFavorite()
 		case !a.yt.on && a.focus == panelTracks:
 			a.filterTracks()
 		}
 		return nil
 	case "x":
-		if !a.ytActive() {
-			return nil
-		}
-		return a.stopYouTube()
+		return a.stopOthers()
 
 	case "1", "2", "3", "4", "5":
 		return a.focusPanel(panel(key[0] - '1'))
@@ -146,14 +164,20 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if a.visFull {
 			return a.toggleFullVisualizer(true)
 		}
-		if text, _ := a.yt.sides[ytSearches].Filter(); a.yt.on && a.focus == ytSearches && text != "" {
-			a.clearSearchFilter()
+		if list := a.filterableSide(); list != nil && list.Filtered() {
+			a.clearSideFilter()
 			return nil
 		}
 		if a.yt.on && a.focus == panelTracks {
 			return nil // the results stay: y goes back
 		}
-		if !a.yt.on && a.focus == panelTracks && a.tracks.Filtered() {
+		if a.radio.on {
+			if a.focus >= sideLists || a.radio.query.Name != "" {
+				return a.focusPanel(a.activeSide)
+			}
+			return nil
+		}
+		if a.focus == panelTracks && a.tracks.Filtered() {
 			a.tracks.SetFilter("", false)
 			return nil
 		}
@@ -164,6 +188,13 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "enter":
 		return a.open()
 	case "c":
+		if a.radio.on {
+			if a.radio.list.SelectCurrent() {
+				return a.focusPanel(panelTracks)
+			}
+			a.setNotice("The current station is not in this list")
+			return nil
+		}
 		if a.yt.on {
 			if a.yt.list.SelectCurrent() {
 				return a.focusPanel(panelTracks)
@@ -186,26 +217,41 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 
 	case " ":
+		if a.radioActive() {
+			return a.radioTogglePause()
+		}
 		if a.ytActive() {
 			return a.ytTogglePause()
 		}
 		return doPlayPause()
 	case "n":
+		if a.radioActive() {
+			return a.radioStep(1)
+		}
 		if a.ytActive() {
 			return a.ytStep(1)
 		}
 		return a.nextCmd()
 	case "p":
+		if a.radioActive() {
+			return a.radioStep(-1)
+		}
 		if a.ytActive() {
 			return a.ytStep(-1)
 		}
 		return a.prevCmd()
 	case "+", "=":
+		if a.radioActive() {
+			return a.radioChangeVolume(5)
+		}
 		if a.ytActive() {
 			return a.ytChangeVolume(5)
 		}
 		return a.changeVolume(5)
 	case "-":
+		if a.radioActive() {
+			return a.radioChangeVolume(-5)
+		}
 		if a.ytActive() {
 			return a.ytChangeVolume(-5)
 		}
@@ -217,6 +263,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "i":
 		return a.toggleArtwork()
 	case "R":
+		if a.radio.on {
+			return a.refreshRadioLists()
+		}
 		return a.refresh()
 	case "v", "V", "shift+v":
 		return a.cycleVisualizer()
@@ -232,6 +281,10 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 			a.yt.list.HandleKey(key)
 			return nil
 		}
+		if a.radio.on {
+			a.radio.list.HandleKey(key)
+			return nil
+		}
 		a.tracks.HandleKey(key)
 	case panelQueue:
 		if a.lyricsShown() {
@@ -243,6 +296,12 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if a.yt.on {
 			if a.yt.sides[a.focus].HandleKey(key) {
 				return a.ytPreview()
+			}
+			return nil
+		}
+		if a.radio.on {
+			if a.radio.sides[a.focus].HandleKey(key) {
+				return a.radioPreview()
 			}
 			return nil
 		}
@@ -293,6 +352,9 @@ func (a *App) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 		if a.yt.on {
 			return a.searchYouTube(query)
 		}
+		if a.radio.on {
+			return a.searchRadio(query)
+		}
 		a.focus = panelTracks
 		cmd := a.showContext(trackContext{kindSearch, query})
 		a.relayout()
@@ -308,6 +370,9 @@ func (a *App) open() tea.Cmd {
 	case a.focus < sideLists && a.yt.on:
 		return a.ytOpen()
 
+	case a.focus < sideLists && a.radio.on:
+		return a.radioOpen()
+
 	case a.focus < sideLists:
 		ctx, ok := a.selectedContext()
 		if !ok {
@@ -320,17 +385,23 @@ func (a *App) open() tea.Cmd {
 	case a.focus == panelTracks && a.yt.on:
 		return a.playSelectedVideo()
 
+	case a.focus == panelTracks && a.radio.on:
+		return a.playSelectedStation()
+
 	case a.focus == panelTracks:
-		return tea.Batch(a.stopYouTube(), a.playSelected())
+		return tea.Batch(a.stopOthers(), a.playSelected())
 
 	case a.focus == panelQueue && a.lyricsShown():
 		return nil // Up Next is hidden
+
+	case a.focus == panelQueue && a.radioActive():
+		return a.playQueuedStation()
 
 	case a.focus == panelQueue && a.ytActive():
 		return a.playQueuedVideo()
 
 	case a.focus == panelQueue:
-		return tea.Batch(a.stopYouTube(), a.playQueued())
+		return a.playQueued()
 
 	default:
 		return nil
@@ -370,6 +441,7 @@ func (a *App) quit() tea.Cmd {
 	// Before leaving the alternate screen, which owns the images.
 	artwork.Delete(a.imageID)
 	a.yt.player.Stop()
+	a.radio.player.Close()
 	if a.yt.video != nil {
 		a.yt.video.Clear()
 	}
@@ -379,7 +451,7 @@ func (a *App) quit() tea.Cmd {
 // filteringTracks reports whether a filter of the tracks is being typed.
 func (a *App) filteringTracks() bool {
 	_, typing := a.tracks.Filter()
-	return !a.yt.on && typing
+	return a.source() == srcMusic && typing
 }
 
 // filterTracks starts typing a filter of the tracks, from the one there is.

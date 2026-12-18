@@ -21,7 +21,7 @@ import (
 // their number in the whole list.
 type TrackList struct {
 	title         string
-	kind          string // "playlist", "artist", "album", "library", "search"
+	kind          string // "playlist", "artist", "album", "library", "search", "youtube" or a radio one
 	tracks        []models.Track
 	shown         []int // the index in tracks of each row, those that match the filter
 	filter        string
@@ -57,6 +57,15 @@ func (t *TrackList) SetTracks(kind, title string, tracks []models.Track, empty s
 	t.tracks, t.loading, t.empty = tracks, false, empty
 	t.cur = cursor{rows: t.cur.rows}
 	t.apply()
+}
+
+// Update changes the details of the tracks listed, which are the same ones in
+// the same order: the selection and the filter stay.
+func (t *TrackList) Update(tracks []models.Track) {
+	if len(tracks) == len(t.tracks) {
+		t.tracks = tracks
+		t.revision++
+	}
 }
 
 // SetFilter lists only the tracks whose title, artist or album has text,
@@ -196,8 +205,11 @@ func (t *TrackList) Revision() int { return t.revision }
 func (t *TrackList) View() string {
 	inner := t.width - 2
 	name := "Tracks"
-	if t.kind == "youtube" {
+	switch {
+	case t.kind == "youtube":
 		name = "YouTube"
+	case t.radio():
+		name = "Radio"
 	}
 	frame := Frame{
 		Key: "4", Title: name, Focused: t.focused,
@@ -233,11 +245,14 @@ func (t *TrackList) View() string {
 
 	cols := t.columns(inner)
 	from, to := t.cur.window()
-	fourth := "Album"
-	if t.kind == "youtube" {
-		fourth = fmt.Sprintf("%*s", cols[4], "Views")
+	titles := []string{"", "#", "Title", "Artist", "Album", "Time"}
+	switch {
+	case t.kind == "youtube":
+		titles[4] = fmt.Sprintf("%*s", cols[4], "Views")
+	case t.radio():
+		titles = []string{"", "#", "Station", "Country", "Genre", "kbps"}
 	}
-	lines = append(lines, cols.render([]string{"", "#", "Title", "Artist", fourth, "Time"}, func(int) lipgloss.Style { return theme.Dim }, theme.Dim))
+	lines = append(lines, cols.render(titles, func(int) lipgloss.Style { return theme.Dim }, theme.Dim))
 	for row := from; row < to; row++ {
 		lines = append(lines, t.row(row, cols))
 	}
@@ -269,9 +284,15 @@ func (t *TrackList) row(row int, cols trackColumns) string {
 		}
 	}
 
-	duration := ""
-	if tr.Duration > 0 {
+	title, duration := tr.Name, ""
+	switch {
+	case tr.Duration > 0:
 		duration = formatTrackDuration(tr.Duration)
+	case tr.Bitrate > 0:
+		duration = strconv.Itoa(tr.Bitrate)
+	}
+	if tr.Favorite {
+		title = "♥ " + title
 	}
 	fourth := tr.Album
 	if t.kind == "youtube" {
@@ -280,12 +301,21 @@ func (t *TrackList) row(row int, cols trackColumns) string {
 			fourth = fmt.Sprintf("%*s", cols[4], CompactCount(tr.Views)) // aligned right
 		}
 	}
-	cells := []string{marker, strconv.Itoa(i + 1), tr.Name, tr.Artist, fourth, duration}
+	cells := []string{marker, strconv.Itoa(i + 1), title, tr.Artist, fourth, duration}
 	return cols.render(cells, func(c int) lipgloss.Style { return styles[c] }, gap)
 }
 
+// The kinds of list of radio stations. Those of a country leave it out.
+const (
+	KindRadio        = "radio"
+	KindRadioCountry = "radio-country"
+)
+
+func (t *TrackList) radio() bool { return t.kind == KindRadio || t.kind == KindRadioCountry }
+
 // trackColumns holds the width of each column, 0 for the hidden ones. The
-// fourth one is the album, or the views of a video.
+// fourth one is the album, the views of a video or the genre of a station, and
+// the last one the length, or the quality of a station.
 type trackColumns [6]int
 
 // viewsWidth fits the longest count CompactCount writes, such as 99.9M.
@@ -297,12 +327,15 @@ func (t *TrackList) columns(width int) trackColumns {
 
 	// The column every row would repeat is left out, and so is the album when
 	// there is no room for it.
-	artist := t.kind != "artist" && width >= 40
+	artist := t.kind != "artist" && t.kind != KindRadioCountry && width >= 40
 	album := t.kind != "album" && t.kind != "youtube" && width >= 62
 	views := t.kind == "youtube" && width >= 50
 
+	if t.radio() {
+		cols[5] = 4
+	}
 	flex := width - 1 - cols[0] - 1 - cols[1] - gaps - gaps - cols[5] - 1
-	if totalDuration(t.tracks) == "" { // search results have no duration
+	if totalDuration(t.tracks) == "" && !t.radio() { // search results have no duration
 		flex += cols[5] + 1
 		cols[5] = 0
 	}

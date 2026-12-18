@@ -35,7 +35,7 @@ func main() {
 
 	// Use alternate screen and mouse support (clicks and drags)
 	images := artwork.Supported()
-	app := ui.NewApp(0, 0, cfg, config.LoadHistory(), images, images && artwork.FilesSupported())
+	app := ui.NewApp(0, 0, cfg, config.LoadHistory(), config.LoadFavorites(), images, images && artwork.FilesSupported())
 	p := tea.NewProgram(
 		app,
 		tea.WithAltScreen(),

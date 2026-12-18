@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebasreateguib/mixtui/internal/audio"
 	"github.com/sebasreateguib/mixtui/internal/models"
 )
 
@@ -212,16 +213,10 @@ func ytdlp(ctx context.Context, args ...string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, errors.New("yt-dlp is not installed: brew install yt-dlp")
 		}
-		if msg := lastLine(stderr.String()); msg != "" {
+		if msg := audio.LastLine(stderr.String()); msg != "" {
 			return nil, errors.New(strings.TrimPrefix(msg, "ERROR: "))
 		}
 		return nil, err
 	}
 	return out, nil
-}
-
-// lastLine returns the last non-empty line of s.
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }

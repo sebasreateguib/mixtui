@@ -31,7 +31,8 @@ type viewCache struct {
 	sides                                     [sideLists]section
 	tracks, nowPlaying, queue, player, bottom section
 	ytList, ytQueue, lyrics                   section
-	ytSides                                   [sideLists]section
+	radioList, radioQueue                     section
+	ytSides, radioSides                       [sideLists]section
 }
 
 // The keys below identify what each section shows; size is part of them
@@ -47,10 +48,11 @@ type playerKey struct {
 }
 
 type bottomKey struct {
-	width                      int
-	focus                      panel
-	notice, brandText          string
-	youtube, filtering, lyrics bool
+	width             int
+	focus             panel
+	notice, brandText string
+	source            source
+	filtering, lyrics bool
 }
 
 type lyricsKey struct {

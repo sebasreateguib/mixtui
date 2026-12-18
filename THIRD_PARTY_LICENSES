@@ -1,5 +1,6 @@
 Parts of mixtui are ported from cliamp (https://github.com/bjarneo/cliamp): the
-palettes of the themes, and the RedSector and YinYang visualizers.
+palettes of the themes, the RedSector and YinYang visualizers, and the cleaning
+of the song titles of iHeartRadio stations.
 
 MIT License
 

@@ -170,6 +170,9 @@ func videoTrack(v youtube.Video) models.Track {
 
 // displayedNowPlaying is what the player bar and Now Playing show.
 func (a App) displayedNowPlaying() models.NowPlaying {
+	if a.radioActive() {
+		return a.radioNowPlaying()
+	}
 	if a.ytActive() {
 		return a.ytNowPlaying()
 	}
@@ -182,6 +185,7 @@ func (a *App) syncNowPlayingPanel() {
 
 // toggleYouTube shows or hides YouTube. Hiding it does not stop the video.
 func (a *App) toggleYouTube() tea.Cmd {
+	a.radio.on = false
 	a.yt.on = !a.yt.on
 	a.yt.full = false
 	a.yt.anim = videoTransition{}
@@ -241,6 +245,7 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 		return nil
 	}
 	wasPlayingMusic := a.isPlaying()
+	stopRadio := a.stopRadio()
 	a.yt.player.Stop()
 	if a.yt.video != nil {
 		a.yt.video.Clear()
@@ -255,9 +260,9 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	thumb := a.fetchThumbnail(v.ID)
 	resolve := a.resolveVideo(v, a.yt.resolveSeq)
 	if wasPlayingMusic {
-		return tea.Batch(resolve, thumb, refresh, pauseMusic())
+		return tea.Batch(resolve, thumb, refresh, stopRadio, pauseMusic())
 	}
-	return tea.Batch(resolve, thumb, refresh)
+	return tea.Batch(resolve, thumb, refresh, stopRadio)
 }
 
 // resolveVideo gets the stream of a video: from the cache when it still works
@@ -452,9 +457,12 @@ func (a *App) showVideoQueue() {
 	a.yt.upNext.SetTracks(tracks, "")
 }
 
-// upNext is the Up Next panel shown: the videos while one is loaded, the
-// queue of Apple Music otherwise.
+// upNext is the Up Next panel shown: the stations or the videos while one is
+// loaded, the queue of Apple Music otherwise.
 func (a *App) upNext() *panels.QueuePanel {
+	if a.radioActive() {
+		return &a.radio.upNext
+	}
 	if a.ytActive() {
 		return &a.yt.upNext
 	}

@@ -37,6 +37,7 @@ type NowPlayingPanel struct {
 	artImageID  uint32 // image used by artRendered
 	width       int
 	height      int
+	radio       radioSet // in place of the artwork of a station
 }
 
 // blurKey is what artBlurred depends on.
@@ -45,7 +46,13 @@ type blurKey struct {
 	width int
 }
 
-func NewNowPlayingPanel() NowPlayingPanel { return NowPlayingPanel{} }
+func NewNowPlayingPanel() NowPlayingPanel { return NowPlayingPanel{radio: newRadioSet()} }
+
+// MoveRadio moves the radio drawn for a station on by dt seconds, with the
+// levels of the sound.
+func (n *NowPlayingPanel) MoveRadio(levels []byte, dt float64) {
+	n.radio.step(n.nowPlaying.Station, levels, dt)
+}
 
 // NowPlayingHeight returns the height the panel needs for the largest artwork
 // that fits, leaving at least reserved rows of maxHeight free.
@@ -131,11 +138,12 @@ type NowPlayingKey struct {
 	width, height int
 	title         string
 	faded         bool
+	radio         radioLook
 }
 
 // ViewKey returns equal keys when View would render the same.
 func (n *NowPlayingPanel) ViewKey(tick int, faded bool) NowPlayingKey {
-	return NowPlayingKey{
+	key := NowPlayingKey{
 		track:      n.nowPlaying.Track,
 		video:      n.nowPlaying.Video,
 		artCache:   n.artCache,
@@ -146,6 +154,10 @@ func (n *NowPlayingPanel) ViewKey(tick int, faded bool) NowPlayingKey {
 		title:      n.title(tick),
 		faded:      faded,
 	}
+	if n.nowPlaying.Live && n.artWidth > 0 {
+		key.radio = n.radio.look(n.nowPlaying, n.artWidth, tick)
+	}
+	return key
 }
 
 // View renders the panel. Faded is for the screen behind a popup: it has no
@@ -167,7 +179,13 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 
 	lines := []string{""}
 	art := n.artRendered
-	if faded {
+	switch {
+	case n.nowPlaying.Live && n.artWidth > 0:
+		art = n.radio.look(n.nowPlaying, n.artWidth, tick).render(n.artWidth, artworkRows(n.artWidth))
+		if faded {
+			art = strings.Join(Fade(strings.Split(art, "\n")), "\n")
+		}
+	case faded:
 		art = n.artBlurred
 	}
 	if art != "" {
@@ -450,6 +468,9 @@ func normalizeFormat(raw string) string {
 	if v == "youtube" {
 		return "YouTube"
 	}
+	if v == "radio" {
+		return "Radio"
+	}
 	if strings.Contains(v, "dolby atmos") || (strings.Contains(v, "dolby") && strings.Contains(v, "atmos")) {
 		return "Dolby Atmos"
 	}
@@ -469,6 +490,13 @@ func renderFormatBadge(format string) string {
 			Bold(true).
 			Padding(0, 1).
 			Render("▶ YouTube")
+	case "Radio":
+		return lipgloss.NewStyle().
+			Background(lipgloss.Color("#4A2A05")).
+			Foreground(lipgloss.Color("#FFC46B")).
+			Bold(true).
+			Padding(0, 1).
+			Render("◉ Radio")
 	case "Dolby Atmos":
 		return lipgloss.NewStyle().
 			Background(lipgloss.Color("#2D0A5A")).

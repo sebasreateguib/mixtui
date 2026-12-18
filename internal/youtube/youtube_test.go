@@ -89,7 +89,7 @@ func TestResolveRejectsBadIDs(t *testing.T) {
 }
 
 func TestFFmpegArgs(t *testing.T) {
-	// The sound is read audioLead ahead, and goes out on descriptor 3.
+	// The sound is read audio.Lead ahead, and goes out on descriptor 3.
 	args := strings.Join(ffmpegArgs(Stream{Video: "V", Audio: "A"}, 30, 50, 720, false), " ")
 	for _, part := range []string{"-re -readrate_catchup 1 -ss 30.00 -i V", "-ss 30.25 -i A", "-map 0:v:0", "-map 1:a:0", "volume=0.250",
 		"scale=1280:720:", "pad=1280:720:", "-f s16le -ar 48000 -ac 2 pipe:3"} {
@@ -110,20 +110,6 @@ func TestFFmpegArgs(t *testing.T) {
 	args = strings.Join(ffmpegArgs(Stream{Video: "L"}, 0, 100, 360, true), " ")
 	if strings.Contains(args, "-ss") {
 		t.Errorf("live stream read ahead:\n%s", args)
-	}
-
-	sink := strings.Join(sinkArgs(), " ")
-	if !strings.Contains(sink, "-f s16le -ar 48000 -ac 2 -i pipe:0") || !strings.Contains(sink, "-f audiotoolbox") {
-		t.Errorf("sink args: %s", sink)
-	}
-}
-
-func TestTailBuffer(t *testing.T) {
-	b := &tailBuffer{max: 5}
-	b.Write([]byte("abc"))
-	b.Write([]byte("defg"))
-	if got := b.String(); got != "cdefg" {
-		t.Fatalf("tail = %q", got)
 	}
 }
 

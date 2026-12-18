@@ -9,11 +9,12 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/cava"
 	"github.com/sebasreateguib/mixtui/internal/config"
 	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/radio"
 )
 
 func newTestApp(t *testing.T) App {
 	t.Setenv("PATH", "") // no cava
-	a := NewApp(0, 0, config.Config{}, config.History{}, false, false)
+	a := NewApp(0, 0, config.Config{}, config.History{}, nil, false, false)
 	t.Cleanup(a.Close)
 	return a
 }
@@ -86,6 +87,12 @@ func TestViewCacheIsNeverStale(t *testing.T) {
 	}
 	step("tiny", tea.WindowSizeMsg{Width: 40, Height: 10})
 	step("wide again", tea.WindowSizeMsg{Width: 200, Height: 60})
+	key("b")
+	step("countries", radioCountriesMsg{countries: []radio.Country{{Name: "Peru", Code: "PE", Stations: 3}}})
+	step("stations", radioStationsMsg{stations: []radio.Station{{Name: "One", URL: "http://one"}, {Name: "Two", URL: "http://two"}}})
+	for _, k := range []string{"down", "f", "enter", "n", "p", "5", "1", "down", "2", "down", "f", "p", "esc", "3", "L", "L", "x", "y", "b", "b"} {
+		key(k)
+	}
 	step("cava error", visualizerMsg(cava.Event{Err: cava.ErrNotInstalled}))
 }
 

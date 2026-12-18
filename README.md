@@ -1,4 +1,4 @@
-# mixtui — a terminal player for Apple Music and YouTube on macOS
+# mixtui — a terminal player for Apple Music, YouTube and radio on macOS
 
 ```text
               _      __        _             __                      _             __         __
@@ -11,7 +11,7 @@
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
 
-A terminal player for macOS, built with Go, with two modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, and **YouTube**, to search and watch videos right in the terminal. Press `y` to switch between them.
+A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music.
 
 Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
 
@@ -93,10 +93,21 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 - **Quick to start again** — the streams of the latest videos are kept while they work, so playing one again starts at once
 - **Works with Bluetooth headphones** — the sound keeps playing on AirPods after a pause, a seek or a change of quality
 
-### Both modes
+### Radio mode
 
-- **Lyrics** — press `L` and the lyrics of the song take the place of Up Next; `L` again brings Up Next back. Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
-- **Seek with the mouse** — click or drag the progress bar to restart or jump to any moment
+- **Thousands of stations** — press `b`; they come from [Radio Browser](https://www.radio-browser.info), a free directory, with no account or API key
+- **Countries and Genres** — up to 200 stations of each, the most voted first; type in their filter (`f`) to get there faster, or any other tag of the directory in Genres
+- **Search** — find stations by name (`/`)
+- **Favorites** — press `f` on a station to keep it, and again to remove it
+- **What is playing** — the song and the artist, when the station sends them
+- **An old radio in Now Playing** — in place of the cover: its needle slides to each station (to its real frequency, when the name has it) and its speaker moves with the bass
+- **Same controls** — pause, next/previous station and volume act on the radio while a station is loaded, and the visualizer follows it. Radio is live: after a pause it goes on from what is on the air
+- **Reconnects by itself** — when a station cuts, it is tried again a few times
+
+### All modes
+
+- **Lyrics** (not for the radio) — press `L` and the lyrics of the song take the place of Up Next; `L` again brings Up Next back. Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
+- **Seek with the mouse** (not for the radio) — click or drag the progress bar to restart or jump to any moment
 - **Volume control** — in steps of 5 %
 - **Adapts to the terminal** — from 60×16 cells up
 
@@ -113,7 +124,7 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 brew install cava
 ```
 
-- **yt-dlp** and **ffmpeg** for YouTube — optional
+- **yt-dlp** and **ffmpeg** for YouTube, and **ffmpeg** alone for the radio — optional
 
 ```bash
 brew install yt-dlp ffmpeg
@@ -209,6 +220,7 @@ Press `?` in the player to see them all.
 | `t` | Choose the theme (`↑` `↓` preview, `Enter` keep, `Esc` cancel) |
 | `R` | Refresh the library |
 | `y` | Show YouTube / back to Apple Music |
+| `b` | Show the radio / back to Apple Music |
 | `?` | Help |
 | `q` / `Ctrl+C` | Quit |
 
@@ -225,7 +237,19 @@ Press `?` in the player to see them all.
 | `z` / `Esc` | Video full screen / back |
 | `x` | Stop the video |
 
-Starting a video pauses Music, and playing a track from the library stops the video.
+**Radio** (after `b`)
+
+| Key | Action |
+|-----|--------|
+| `/` | Search stations by name |
+| `Enter` | Play the station, or open the country or genre |
+| `1` `2` `3` | Favorites / Countries / Genres |
+| `f` | Add the station to the favorites, or remove it; in Countries and Genres, filter the list |
+| `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a station is loaded |
+| `R` | Refresh the stations |
+| `x` | Stop the radio |
+
+Only one thing plays at a time: starting a video or a station pauses Music, and playing a track from the library stops them.
 
 ### Mouse
 
@@ -259,6 +283,8 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 | `Photo artwork needs Ghostty or Kitty` | Photo mode needs one of those terminals, and not inside tmux or another multiplexer |
 | `YouTube needs yt-dlp and ffmpeg` | `brew install yt-dlp ffmpeg` |
 | YouTube shows `Loading…` and then an error | Update yt-dlp: `brew upgrade yt-dlp` |
+| `The radio needs ffmpeg` | `brew install ffmpeg` |
+| A station does not start | It may be off the air: press `n` for the next one, or `Space` to try again |
 | `Music did not answer` | Check that Music is open and that *Automation* is allowed, then press `R` |
 | Up Next says `Shuffled by Music` | Music does not tell apps its own shuffle order. Play a track from the player, or toggle shuffle with `s` |
 | An Autoplay song plays instead of the next one in the list | The player was closed when the track ended. Keep it open, or open it again before the track ends |
@@ -274,10 +300,12 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 └── internal/
     ├── applescript/         # macOS AppleScript bridge (playback, library queries)
     ├── artwork/             # Real album art and video frames (Kitty graphics protocol)
+    ├── audio/               # Sound output shared by YouTube and the radio (ffmpeg)
     ├── cava/                # cava child process (real audio levels)
-    ├── config/              # Saved preferences and the list being played
+    ├── config/              # Saved preferences, history, favorites and the list being played
     ├── lyrics/              # Lyrics from LRCLIB, LRC parsing, title cleaning
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
+    ├── radio/               # Station directory (Radio Browser), streams and playback
     ├── tempfile/            # Temporary files, and cleanup of those a crash left
     ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), thumbnails
     └── ui/                  # TUI layout and rendering
@@ -294,7 +322,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         └── panels/          # Frame, lists, now playing, visualizer, popups
 ```
 
-Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`.
+Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`.
 
 Run the tests with:
 
@@ -313,7 +341,8 @@ go test ./...
 | [Bubbles](https://github.com/charmbracelet/bubbles) | Text input |
 | [x/ansi](https://github.com/charmbracelet/x) | Measuring and cutting styled text |
 | [cava](https://github.com/karlstav/cava) | Audio analysis for the visualizer |
-| [cliamp](https://github.com/bjarneo/cliamp) | The palettes of the themes and the RedSector and YinYang visualizers (MIT, © Bjarne Øverli) |
+| [Radio Browser](https://www.radio-browser.info) | The directory of radio stations |
+| [cliamp](https://github.com/bjarneo/cliamp) | The palettes of the themes, the RedSector and YinYang visualizers and the idea of the radio (MIT, © Bjarne Øverli) |
 
 <br/>
 

@@ -30,6 +30,9 @@ type Track struct {
 	Duration float64 // seconds
 	Format   string
 	Views    int64 // of a YouTube video, 0 otherwise or when unknown
+
+	Bitrate  int  // of a radio station in kbps, 0 otherwise or when unknown
+	Favorite bool // a favorite radio station
 }
 
 // Same reports whether both are the same track. Details such as the format or
@@ -55,6 +58,11 @@ type NowPlaying struct {
 	Volume         int    // 0-100
 	ArtworkPath    string // path to temp JPEG artwork file, "" if none
 	Video          VideoStats
+
+	// Live is a radio station: it has no length, Position is how long it has
+	// been on, and Station its name, when Track is the song it plays.
+	Live    bool
+	Station string
 }
 
 // VideoStats are the numbers YouTube shows under a video. Zero is unknown:

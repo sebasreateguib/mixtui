@@ -1,7 +1,6 @@
 package youtube
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sebasreateguib/mixtui/internal/audio"
 )
 
 const (
@@ -318,13 +319,13 @@ func (p *Player) send(e Event) {
 }
 
 // process is one run of ffmpeg, and of the one that plays its sound (see
-// pump).
+// audio.Pump).
 type process struct {
 	cmd     *exec.Cmd
 	sink    *exec.Cmd
 	stdin   io.WriteCloser
 	stdout  io.ReadCloser
-	stderr  *tailBuffer
+	stderr  *audio.Tail
 	killed  atomic.Bool
 	quality Quality
 }
@@ -335,8 +336,8 @@ func (pr *process) frameBytes() int {
 }
 
 func startProcess(s Stream, from float64, volume int, q Quality, live bool) (*process, error) {
-	stderr := &tailBuffer{max: 2048}
-	sink := newSink(stderr)
+	stderr := &audio.Tail{Max: 2048}
+	sink := audio.NewSink(stderr)
 	sinkIn, err := sink.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -380,13 +381,13 @@ func startProcess(s Stream, from float64, volume int, q Quality, live bool) (*pr
 		soundR.Close()
 		return fail(err)
 	}
-	go pump(soundR, sinkIn)
+	go audio.Pump(soundR, sinkIn)
 	return &process{cmd: cmd, sink: sink, stdin: stdin, stdout: stdout, stderr: stderr, quality: q}, nil
 }
 
 // ffmpegArgs reads the streams at their real speed, so that the frames arrive
-// in time with the sound, which goes out on file descriptor 3 (see pump). The
-// sound is read audioLead ahead of the picture, as long as it waits on its
+// in time with the sound, which goes out on file descriptor 3 (see audio.Pump). The
+// sound is read audio.Lead ahead of the picture, as long as it waits on its
 // way to the output device. A live stream cannot be read ahead.
 //
 // When opening a stream takes a while, ffmpeg reads it 5% faster until it
@@ -411,7 +412,7 @@ func ffmpegArgs(s Stream, from float64, volume int, q Quality, live bool) []stri
 	input(s.Video, from)
 	soundFrom := from
 	if !live {
-		soundFrom += audioLead.Seconds()
+		soundFrom += audio.Lead.Seconds()
 	}
 	if s.Audio != "" {
 		input(s.Audio, soundFrom)
@@ -425,7 +426,7 @@ func ffmpegArgs(s Stream, from float64, volume int, q Quality, live bool) []stri
 		maxFrameRate, w, h)
 	args = append(args, "-map", "0:v:0", "-vf", scale, "-f", "rawvideo", "pipe:1",
 		"-map", "1:a:0", "-af", "volume="+gain(volume))
-	args = append(args, audioFormat()...)
+	args = append(args, audio.Format()...)
 	return append(args, "pipe:3")
 }
 
@@ -456,31 +457,8 @@ func (pr *process) wait() error {
 	if err == nil || pr.killed.Load() {
 		return nil
 	}
-	if msg := lastLine(pr.stderr.String()); msg != "" {
+	if msg := audio.LastLine(pr.stderr.String()); msg != "" {
 		return errors.New("ffmpeg: " + msg)
 	}
 	return err
-}
-
-// tailBuffer keeps the last max bytes written to it.
-type tailBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-	max int
-}
-
-func (t *tailBuffer) Write(b []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf.Write(b)
-	if extra := t.buf.Len() - t.max; extra > 0 {
-		t.buf.Next(extra)
-	}
-	return len(b), nil
-}
-
-func (t *tailBuffer) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.buf.String()
 }

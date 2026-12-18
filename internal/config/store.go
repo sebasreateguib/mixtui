@@ -22,8 +22,9 @@ type store struct {
 }
 
 var (
-	configWriter  store
-	historyWriter store
+	configWriter    store
+	historyWriter   store
+	favoritesWriter store
 )
 
 // later encodes v now, and returns the function that writes it.

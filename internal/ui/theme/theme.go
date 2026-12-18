@@ -20,9 +20,10 @@ var (
 	BackdropColor lipgloss.TerminalColor
 
 	// Spectrum colors the bar graph, from quiet to loud, and Label the text
-	// under it. The visualizer needs them in hex.
+	// under it. The visualizer needs them in hex. Shade is a fainter Label.
 	Spectrum []string
 	Label    string
+	Shade    string
 	// Low, Mid and High are the quiet, middle and loud parts of the spectrum
 	// for the other styles, and Ink what is the color of the text in them.
 	Low, Mid, High string
@@ -59,7 +60,7 @@ func Apply(t Theme) {
 		PopupBg = lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#15171B"}
 		BackdropColor = lipgloss.AdaptiveColor{Light: "#CDD1D6", Dark: "#474B53"}
 		Spectrum = defaultSpectrum
-		Label = "#7D838B"
+		Label, Shade = "#7D838B", "#565C64"
 		Low, Mid, High = "#3FB97C", "#F4C95D", "#FA243C"
 		Ink = lipgloss.AdaptiveColor{Light: "#2B2E33", Dark: "#ECEDEF"}
 		Canvas = lipgloss.NewStyle()
@@ -75,7 +76,7 @@ func Apply(t Theme) {
 		Low, Mid, High = t.Green, t.Yellow, t.Red
 		Spectrum = []string{Low, Mid, High}
 		Ink = lipgloss.AdaptiveColor{Light: t.BrightFG, Dark: t.BrightFG}
-		Label = t.FG
+		Label, Shade = t.FG, mix(t.BG, t.FG, 0.45)
 		Canvas = lipgloss.NewStyle().
 			Foreground(lipgloss.Color(t.BrightFG)).
 			Background(lipgloss.Color(t.BG))

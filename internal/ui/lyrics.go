@@ -58,7 +58,9 @@ func (a *App) toggleLyrics() tea.Cmd {
 
 // lyricsQuery is the song the lyrics of track are looked for as.
 func (a App) lyricsQuery(track models.Track) (lyrics.Query, bool) {
-	if track.Name == "" {
+	// What the radio plays has no lyrics: there is no telling how far into the
+	// song it is.
+	if track.Name == "" || a.radioActive() {
 		return lyrics.Query{}, false
 	}
 	if a.ytActive() {
@@ -207,6 +209,8 @@ func (a App) lyricsView(current int) panels.LyricsView {
 		Source:  s.lyrics.Source,
 	}
 	switch {
+	case a.radioActive():
+		v.Message = "No lyrics for the radio"
 	case s.key == "":
 		v.Message = "Nothing is playing"
 	case s.loading:

@@ -16,6 +16,7 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/config"
 	"github.com/sebasreateguib/mixtui/internal/lyrics"
 	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/radio"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 	"github.com/sebasreateguib/mixtui/internal/youtube"
@@ -186,13 +187,14 @@ type App struct {
 	cellRatio       float64 // height / width of a cell, for the video
 
 	yt     ytState
+	radio  radioState
 	lyrics lyricsState
 }
 
 // NewApp creates the app. imagesSupported tells whether the terminal can show
 // real images (see artwork.Supported), and frameFiles whether it reads them
 // from files (see artwork.FilesSupported), which is lighter for video.
-func NewApp(width, height int, cfg config.Config, history config.History, imagesSupported, frameFiles bool) App {
+func NewApp(width, height int, cfg config.Config, history config.History, favorites []config.Station, imagesSupported, frameFiles bool) App {
 	if !panels.IsVisualizerStyle(cfg.VisualizerStyle) {
 		cfg.VisualizerStyle = string(panels.VisualizerCava)
 	}
@@ -224,6 +226,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 		imagesSupported: imagesSupported,
 		cellRatio:       cellRatio(),
 		yt:              newYTState(imagesSupported, frameFiles, history),
+		radio:           newRadioState(favorites),
 		lyrics:          lyricsState{client: lyrics.NewClient()},
 	}
 	app.context = trackContext{kind: kindLibrary}
@@ -237,6 +240,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, images
 func (a App) Close() {
 	a.visualizer.Close()
 	a.yt.player.Stop()
+	a.radio.player.Close()
 	if a.yt.video != nil {
 		a.yt.video.Close()
 	}
@@ -264,11 +268,12 @@ func (a *App) updateVisualizer(e cava.Event) {
 		return
 	}
 	now := time.Now()
+	defer func() { a.moveRadioSet(now) }()
 	if !cava.IsSilent(e.Levels) {
 		a.visHeardAt = now
 	}
-	if !a.isPlaying() {
-		// cava hears the whole system: while Music is paused let the bars
+	if !a.sounding() {
+		// cava hears the whole system: while nothing plays let the bars
 		// fall instead of following other apps.
 		for i := range e.Levels {
 			prev := 0
@@ -284,7 +289,7 @@ func (a *App) updateVisualizer(e cava.Event) {
 	// a long gap (the visualizer was hidden) does not make it jump.
 	if !a.visFrameAt.IsZero() {
 		dt := min(now.Sub(a.visFrameAt).Seconds(), 0.1)
-		a.visMotion.Step(panels.VisualizerStyle(a.config.VisualizerStyle), a.visLevels, dt, a.isPlaying())
+		a.visMotion.Step(panels.VisualizerStyle(a.config.VisualizerStyle), a.visLevels, dt, a.sounding())
 	}
 	a.visFrameAt = now
 }
@@ -294,7 +299,7 @@ func (a App) visualizerNotice() string {
 	if a.visErr != nil {
 		return a.visErr.Error()
 	}
-	if a.isPlaying() && time.Since(a.visHeardAt) > silenceNoticeAfter {
+	if a.sounding() && time.Since(a.visHeardAt) > silenceNoticeAfter {
 		return "No audio captured - allow your terminal in Privacy > System Audio Recording"
 	}
 	return ""
@@ -521,17 +526,23 @@ func (a *App) relayout() {
 		a.yt.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.yt.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i))
 	}
+	for i := range a.radio.sides {
+		a.radio.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
+		a.radio.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i) && a.radio.query.Name == "")
+	}
 	for i := range a.sides {
 		a.sides[i].SetSize(a.layout.leftW, a.layout.sideH[i])
 		a.sides[i].SetState(a.focus == panel(i), a.activeSide == panel(i) && a.context.kind != kindSearch)
 	}
-	a.tracks.SetSize(a.layout.mainW, a.layout.tracksH)
-	a.tracks.SetFocused(a.focus == panelTracks)
+	for _, list := range []*panels.TrackList{&a.tracks, &a.radio.list} {
+		list.SetSize(a.layout.mainW, a.layout.tracksH)
+		list.SetFocused(a.focus == panelTracks)
+	}
 	videoH, _, _ := a.videoArea()
 	a.yt.list.SetSize(a.layout.mainW, a.layout.bodyH-videoH)
 	a.yt.list.SetFocused(a.focus == panelTracks)
 	a.placeVideo()
-	for _, q := range []*panels.QueuePanel{&a.queue, &a.yt.upNext} {
+	for _, q := range []*panels.QueuePanel{&a.queue, &a.yt.upNext, &a.radio.upNext} {
 		q.SetSize(a.layout.queueSize())
 		q.SetFocused(a.focus == panelQueue)
 	}
@@ -546,9 +557,12 @@ func (a *App) focusPanel(p panel) tea.Cmd {
 	var cmd tea.Cmd
 	if p < sideLists {
 		a.activeSide = p
-		if a.yt.on {
+		switch a.source() {
+		case srcYouTube:
 			cmd = a.ytPreview()
-		} else {
+		case srcRadio:
+			cmd = a.radioPreview()
+		default:
 			cmd = a.preview()
 		}
 	}
@@ -697,6 +711,7 @@ func (a App) Init() tea.Cmd {
 		tickCmd(),
 		a.waitVisualizer(),
 		a.waitYouTube(),
+		a.waitRadio(),
 		fetchNowPlaying(),
 		fetchPlaylists(),
 		fetchUniqueStrings("artists"),
@@ -740,8 +755,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, tickCmd())
 
-		a.visualizer.SetActive(a.visualizerVisible())
-		if !a.visualizerVisible() || !a.isPlaying() || a.nowPlaying.Volume == 0 {
+		a.visualizer.SetActive(a.visualizerVisible() || a.radioSetVisible())
+		if !a.visualizerVisible() || !a.sounding() || a.displayedNowPlaying().Volume == 0 {
 			a.visHeardAt = time.Now()
 		}
 
@@ -757,6 +772,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, a.advanceCmd(time.Now()))
 		if a.ytActive() {
 			cmds = append(cmds, a.refreshYouTube())
+		}
+		if a.radioActive() {
+			cmds = append(cmds, a.refreshRadio())
+			if now := time.Now(); now.Sub(a.radio.movedAt) > radioSetIdle {
+				a.moveRadioSet(now) // cava sends nothing
+			}
 		}
 
 	case nowPlayingMsg:
@@ -796,7 +817,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			side = panelAlbums
 		}
 		a.sides[side].SetItems(sideItems(msg.items))
-		if a.focus == side {
+		if a.focus == side && a.source() == srcMusic {
 			cmds = append(cmds, a.preview())
 		}
 
@@ -825,6 +846,18 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ytEventMsg:
 		cmds = append(cmds, a.receiveYTEvent(youtube.Event(msg)))
+
+	case radioStationsMsg:
+		a.receiveStations(msg)
+
+	case radioCountriesMsg:
+		a.receiveCountries(msg)
+
+	case radioPreviewMsg:
+		cmds = append(cmds, a.receiveRadioPreview(msg))
+
+	case radioFailedMsg:
+		cmds = append(cmds, a.receiveRadioFailure(msg))
 
 	case lyricsMsg:
 		a.receiveLyrics(msg)
@@ -867,11 +900,16 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	} else if a.seek.pending > 0 {
 		fresh.Position = a.seek.sent // reported before the seek
 	}
-	// Music was started from somewhere else: the video makes way for it.
-	if fresh.State == models.StatePlaying && a.nowPlaying.State != models.StatePlaying &&
-		a.nowPlaying.State != "" && a.yt.status.State == youtube.Playing {
-		_ = a.yt.player.TogglePause()
-		a.yt.status = a.yt.player.Status()
+	// Music was started from somewhere else: the video or the radio makes way.
+	if fresh.State == models.StatePlaying && a.nowPlaying.State != models.StatePlaying && a.nowPlaying.State != "" {
+		if a.yt.status.State == youtube.Playing {
+			_ = a.yt.player.TogglePause()
+			a.yt.status = a.yt.player.Status()
+		}
+		if a.radio.status.State == radio.Playing {
+			a.radio.player.Pause()
+			a.radio.status = a.radio.player.Status()
+		}
 	}
 	now := time.Now()
 	var takeBack tea.Cmd
@@ -951,15 +989,11 @@ func (a App) render() string {
 	lines = append(lines, a.fade(a.cache.player.get(playerKey{a.width, np, withTrack}, func() []string {
 		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
 	}))...)
-	label := brand
-	if a.yt.on {
-		label = ytBrand
-	}
-	brandText := encryptedLabel(label, a.tick)
-	filtering := a.filteringSearches() || a.filteringTracks()
+	brandText := encryptedLabel(a.source().brand(), a.tick)
+	filtering := a.filteringSide() || a.filteringTracks()
 	lyricsFocused := a.lyricsShown() && a.focus == panelQueue
-	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused}, func() []string {
-		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.yt.on, filtering, lyricsFocused), a.width, bottomHeight)
+	lines = append(lines, a.fade(a.cache.bottom.get(bottomKey{a.width, a.focus, a.notice, brandText, a.source(), filtering, lyricsFocused}, func() []string {
+		return fitLines(renderBottom(a.width, a.focus, a.notice, brandText, a.source(), filtering, lyricsFocused), a.width, bottomHeight)
 	}))...)
 
 	switch a.popup {
@@ -994,8 +1028,11 @@ func (a App) columns() [][]string {
 
 	var left []string
 	sides, cache := a.leftLists(), &a.cache.sides
-	if a.yt.on {
+	switch a.source() {
+	case srcYouTube:
 		cache = &a.cache.ytSides
+	case srcRadio:
+		cache = &a.cache.radioSides
 	}
 	for i := range sides {
 		key := listKey{l.leftW, l.sideH[i], sides[i].Revision()}
@@ -1010,7 +1047,10 @@ func (a App) columns() [][]string {
 			return a.lyricsLines(queueW, queueH)
 		}
 		cache, panel := &a.cache.queue, &a.queue
-		if a.ytActive() {
+		switch {
+		case a.radioActive():
+			cache, panel = &a.cache.radioQueue, &a.radio.upNext
+		case a.ytActive():
 			cache, panel = &a.cache.ytQueue, &a.yt.upNext
 		}
 		return cache.get(listKey{queueW, queueH, panel.Revision()}, func() []string {
@@ -1034,8 +1074,12 @@ func (a App) columns() [][]string {
 		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
 	}
 
-	main := slices.Clone(a.cache.tracks.get(listKey{l.mainW, l.tracksH, a.tracks.Revision()}, func() []string {
-		return fitLines(a.tracks.View(), l.mainW, l.tracksH)
+	tracksCache, tracks := &a.cache.tracks, &a.tracks
+	if a.radio.on {
+		tracksCache, tracks = &a.cache.radioList, &a.radio.list
+	}
+	main := slices.Clone(tracksCache.get(listKey{l.mainW, l.tracksH, tracks.Revision()}, func() []string {
+		return fitLines(tracks.View(), l.mainW, l.tracksH)
 	}))
 	if l.visH > 0 {
 		vis := panels.RenderVisualizerPanel(

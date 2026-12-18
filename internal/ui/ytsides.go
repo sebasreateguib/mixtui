@@ -45,8 +45,11 @@ func newYTSides(h config.History) [sideLists]panels.SideList {
 
 // leftLists are the lists shown on the left.
 func (a *App) leftLists() *[sideLists]panels.SideList {
-	if a.yt.on {
+	switch a.source() {
+	case srcYouTube:
 		return &a.yt.sides
+	case srcRadio:
+		return &a.radio.sides
 	}
 	return &a.sides
 }
@@ -178,46 +181,59 @@ func (a *App) ytOpen() tea.Cmd {
 	}
 }
 
-// filteringSearches reports whether a filter of the searches is being typed.
-func (a *App) filteringSearches() bool {
-	_, typing := a.yt.sides[ytSearches].Filter()
-	return a.yt.on && typing
-}
-
-// filterSearches starts typing a filter of the searches, from the one there is.
-func (a *App) filterSearches() tea.Cmd {
-	text, _ := a.yt.sides[ytSearches].Filter()
-	a.yt.sides[ytSearches].SetFilter(text, true)
-	a.relayout()
+// filterableSide is the focused list on the left, if it can be filtered: the
+// searches of YouTube, or the countries and genres of the radio.
+func (a *App) filterableSide() *panels.SideList {
+	switch {
+	case a.yt.on && a.focus == ytSearches:
+		return &a.yt.sides[ytSearches]
+	case a.radio.on && (a.focus == radioCountries || a.focus == radioGenres):
+		return &a.radio.sides[a.focus]
+	}
 	return nil
 }
 
-// clearSearchFilter lists all the searches again.
-func (a *App) clearSearchFilter() {
-	a.yt.sides[ytSearches].SetFilter("", false)
+// filteringSide reports whether the filter of a list on the left is being
+// typed.
+func (a *App) filteringSide() bool {
+	list := a.filterableSide()
+	if list == nil {
+		return false
+	}
+	_, typing := list.Filter()
+	return typing
+}
+
+// filterSide starts typing the filter of the focused list, from the one there
+// is.
+func (a *App) filterSide() {
+	list := a.filterableSide()
+	text, _ := list.Filter()
+	list.SetFilter(text, true)
 	a.relayout()
 }
 
-// handleSearchFilterKey types the filter of the searches. The arrows move
-// through the searches that match, enter searches the selected one again, or
-// the filter itself on YouTube when none matches, and esc clears it.
-func (a *App) handleSearchFilterKey(msg tea.KeyMsg) tea.Cmd {
-	list := &a.yt.sides[ytSearches]
+// clearSideFilter lists all the rows of the focused list again.
+func (a *App) clearSideFilter() {
+	a.filterableSide().SetFilter("", false)
+	a.relayout()
+}
+
+// handleSideFilterKey types the filter of a list on the left. The arrows move
+// through the rows that match, enter opens the selected one, and esc clears
+// the filter.
+func (a *App) handleSideFilterKey(msg tea.KeyMsg) tea.Cmd {
+	list := a.filterableSide()
 	text, _ := list.Filter()
 	switch msg.Type {
 	case tea.KeyEsc:
-		a.clearSearchFilter()
+		a.clearSideFilter()
 		return nil
 	case tea.KeyEnter:
-		if list.Len() == 0 {
-			if query := strings.TrimSpace(text); query != "" {
-				a.clearSearchFilter()
-				return a.searchYouTube(query)
-			}
+		if a.radio.on {
+			return a.openFilteredRadio(list, text)
 		}
-		list.SetFilter(text, false)
-		a.relayout()
-		return a.ytOpen()
+		return a.openFilteredSearch(list, text)
 	case tea.KeyBackspace:
 		if r := []rune(text); len(r) > 0 {
 			list.SetFilter(string(r[:len(r)-1]), true)
@@ -230,4 +246,18 @@ func (a *App) handleSearchFilterKey(msg tea.KeyMsg) tea.Cmd {
 		list.HandleKey(msg.String())
 	}
 	return nil
+}
+
+// openFilteredSearch searches the selected search again, or the filter itself
+// when none matches.
+func (a *App) openFilteredSearch(list *panels.SideList, text string) tea.Cmd {
+	if list.Len() == 0 {
+		if query := strings.TrimSpace(text); query != "" {
+			a.clearSideFilter()
+			return a.searchYouTube(query)
+		}
+	}
+	list.SetFilter(text, false)
+	a.relayout()
+	return a.ytOpen()
 }

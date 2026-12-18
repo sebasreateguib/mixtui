@@ -13,9 +13,20 @@ import (
 )
 
 const (
-	brand   = "Apple Music TUI"
-	ytBrand = "Youtube TUI"
+	brand      = "Apple Music TUI"
+	ytBrand    = "Youtube TUI"
+	radioBrand = "Radio TUI"
 )
+
+func (s source) brand() string {
+	switch s {
+	case srcYouTube:
+		return ytBrand
+	case srcRadio:
+		return radioBrand
+	}
+	return brand
+}
 
 // playerLine is the line of the playback bar, and where its progress bar goes.
 type playerLine struct {
@@ -36,6 +47,13 @@ func newPlayerLine(np models.NowPlaying, width int, withTrack bool) playerLine {
 	elapsed := fmt.Sprintf("%*s", len(total), formatTime(np.Position))
 	before += theme.Text.Render(elapsed) + " "
 	after := " " + theme.Dim.Render(total)
+	if np.Live {
+		style := theme.Dim
+		if np.State == models.StatePlaying {
+			style = theme.Red
+		}
+		after = " " + style.Render("● LIVE")
+	}
 
 	barX := ansi.StringWidth(before)
 	return playerLine{before, after, barX, inner - barX - ansi.StringWidth(after) - 1}
@@ -139,11 +157,14 @@ type hint struct{ action, key string }
 
 // hintsFor returns the hints for the focused panel. lyrics is whether the
 // focused panel is the lyrics, in place of Up Next.
-func hintsFor(focus panel, youtube, filtering, lyrics bool) []hint {
+func hintsFor(focus panel, src source, filtering, lyrics bool) []hint {
 	if filtering {
 		first := hint{"Play", "enter"}
-		if youtube {
+		switch src {
+		case srcYouTube:
 			first = hint{"Search again", "enter"}
+		case srcRadio:
+			first = hint{"Open", "enter"}
 		}
 		return []hint{first, {"Move", "↑/↓"}, {"Clear filter", "esc"}}
 	}
@@ -151,7 +172,18 @@ func hintsFor(focus panel, youtube, filtering, lyrics bool) []hint {
 	if lyrics {
 		hints = append(hints, hint{"Hide lyrics", "L"}, hint{"Scroll", "↑/↓"})
 	}
-	if youtube {
+	if src == srcRadio {
+		switch {
+		case lyrics:
+		case focus == radioCountries, focus == radioGenres:
+			hints = append(hints, hint{"Open", "enter"}, hint{"Filter", "f"})
+		default:
+			hints = append(hints, hint{"Play", "enter"}, hint{"Favorite", "f"})
+		}
+		return append(hints, hint{"Search stations", "/"}, hint{"Pause", "space"}, hint{"Stop radio", "x"},
+			hint{"Next/Prev", "n/p"}, hint{"Apple Music", "b"}, hint{"Keybindings", "?"}, hint{"Quit", "q"})
+	}
+	if src == srcYouTube {
 		switch {
 		case lyrics:
 		case focus == ytSearches:
@@ -176,11 +208,11 @@ func hintsFor(focus panel, youtube, filtering, lyrics bool) []hint {
 	if !lyrics {
 		hints = append(hints, hint{"Lyrics", "L"})
 	}
-	return append(hints, hint{"YouTube", "y"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
+	return append(hints, hint{"YouTube", "y"}, hint{"Radio", "b"}, hint{"Next/Prev", "n/p"}, hint{"Panels", "1-5"}, hint{"Quit", "q"})
 }
 
 // renderBottom draws the last line: the notice, or the main keys, and the brand.
-func renderBottom(width int, focus panel, notice, brandText string, youtube, filtering, lyrics bool) string {
+func renderBottom(width int, focus panel, notice, brandText string, src source, filtering, lyrics bool) string {
 	var left string
 	switch {
 	case notice != "":
@@ -188,7 +220,7 @@ func renderBottom(width int, focus panel, notice, brandText string, youtube, fil
 	default:
 		room := width - ansi.StringWidth(brandText) - 3
 		used := 0
-		for i, h := range hintsFor(focus, youtube, filtering, lyrics) {
+		for i, h := range hintsFor(focus, src, filtering, lyrics) {
 			text := h.action + ": " + h.key
 			if i > 0 {
 				text = " | " + text

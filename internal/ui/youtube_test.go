@@ -296,7 +296,7 @@ func TestYouTubeSideLists(t *testing.T) {
 	}
 
 	// The searches and the history come back in the next run.
-	b := NewApp(140, 45, a.config, a.yt.history, false, false)
+	b := NewApp(140, 45, a.config, a.yt.history, nil, false, false)
 	b.yt.on = true
 	if b.yt.sides[ytSearches].Len() != 2 || b.yt.sides[ytHistory].Len() != 2 {
 		t.Fatal("the searches or the history were not restored")
@@ -362,8 +362,8 @@ func TestFilterTheSearches(t *testing.T) {
 		t.Fatal("q left the filter")
 	}
 	a = send(t, a, tea.KeyMsg{Type: tea.KeyBackspace}, press("down"), press("enter"))
-	if a.yt.query != "lofi beats" || a.filteringSearches() {
-		t.Fatalf("enter searched %q, still typing: %v", a.yt.query, a.filteringSearches())
+	if a.yt.query != "lofi beats" || a.filteringSide() {
+		t.Fatalf("enter searched %q, still typing: %v", a.yt.query, a.filteringSide())
 	}
 
 	// The filter stays until esc clears it in the searches.
@@ -441,7 +441,7 @@ func TestVideoQualityCycles(t *testing.T) {
 }
 
 func TestUnknownVideoQualityIsAutomatic(t *testing.T) {
-	a := NewApp(0, 0, config.Config{VideoQuality: "4k"}, config.History{}, false, false)
+	a := NewApp(0, 0, config.Config{VideoQuality: "4k"}, config.History{}, nil, false, false)
 	defer a.Close()
 	if a.config.VideoQuality != "" {
 		t.Fatalf("quality %q kept", a.config.VideoQuality)
