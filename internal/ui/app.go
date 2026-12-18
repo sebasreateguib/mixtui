@@ -1017,8 +1017,9 @@ func (a App) render() string {
 	}
 	withTrack := !a.layout.wide() || full
 	np := a.shownNowPlaying()
-	lines = append(lines, a.fade(a.cache.player.get(playerKey{a.width, np, withTrack}, func() []string {
-		return fitLines(renderPlayer(np, a.width, withTrack), a.width, playerHeight)
+	quality := a.fullVideoQuality()
+	lines = append(lines, a.fade(a.cache.player.get(playerKey{a.width, np, withTrack, quality}, func() []string {
+		return fitLines(renderPlayer(np, a.width, withTrack, quality), a.width, playerHeight)
 	}))...)
 	brandText := encryptedLabel(a.source().brand(), a.tick)
 	filtering := a.filteringSide() || a.filteringTracks()

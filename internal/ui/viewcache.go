@@ -45,6 +45,7 @@ type playerKey struct {
 	width     int
 	np        models.NowPlaying
 	withTrack bool
+	quality   string
 }
 
 type bottomKey struct {

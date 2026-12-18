@@ -597,6 +597,15 @@ func qualityLabel(q youtube.Quality, auto bool) string {
 	return q.String()
 }
 
+// fullVideoQuality is the quality of the video while it takes the whole body,
+// without the panel that shows it in its title.
+func (a App) fullVideoQuality() string {
+	if !a.fullVideo() || a.yt.anim.active || !a.yt.status.Active() {
+		return ""
+	}
+	return qualityLabel(a.yt.status.Quality, a.config.VideoQuality == "")
+}
+
 // fullPicture returns the size of the picture over the whole body: as tall
 // as the body, or as wide as the window, in 16:9.
 func (a App) fullPicture() (cols, rows int) {

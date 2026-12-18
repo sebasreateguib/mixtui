@@ -60,8 +60,9 @@ func newPlayerLine(np models.NowPlaying, width int, withTrack bool) playerLine {
 }
 
 // renderPlayer draws the playback bar. withTrack adds the track's name, for
-// when the Now Playing panel is not on screen.
-func renderPlayer(np models.NowPlaying, width int, withTrack bool) string {
+// when the Now Playing panel is not on screen, and quality, unless it is empty,
+// the one of the video, for when its panel is not.
+func renderPlayer(np models.NowPlaying, width int, withTrack bool, quality string) string {
 	title := "■ Stopped"
 	switch np.State {
 	case models.StatePlaying:
@@ -70,6 +71,9 @@ func renderPlayer(np models.NowPlaying, width int, withTrack bool) string {
 		title = "‖ Paused"
 	case models.StateLoading:
 		title = "◌ Loading"
+	}
+	if quality != "" {
+		title += " · " + quality
 	}
 
 	l := newPlayerLine(np, width, withTrack)

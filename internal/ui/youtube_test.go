@@ -553,6 +553,36 @@ func TestFullVideo(t *testing.T) {
 	}
 }
 
+// The full screen has no panel to show the quality in: the player bar does, in
+// any size of window, and only then.
+func TestFullVideoShowsItsQuality(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "q", videos: []youtube.Video{{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}}})
+	a = send(t, a, press("enter"))
+	a = finishVideoAnim(t, send(t, a, press("z")))
+	// As if the player had the video.
+	a.yt.pending = nil
+	a.yt.status = youtube.Status{Video: a.yt.queue[0], State: youtube.Playing, Quality: 1080}
+	if !strings.Contains(checkScreen(t, a), "Playing · 1080p (auto)") {
+		t.Fatal("the player bar does not show the quality")
+	}
+	a.yt.status.Quality = 720 // the cached bar is drawn again
+	a.config.VideoQuality = "1080p"
+	if screen := checkScreen(t, a); !strings.Contains(screen, "Playing · 720p─") || strings.Contains(screen, "(auto)") {
+		t.Fatalf("the player bar does not show the quality it plays at:\n%s", screen)
+	}
+	a.width, a.height = minWidth, minHeight
+	a.relayout()
+	if !strings.Contains(checkScreen(t, a), "Playing · 720p") {
+		t.Fatal("no quality in the smallest window")
+	}
+	a.yt.full = false
+	a.relayout()
+	if strings.Contains(checkScreen(t, a), "Playing · 720p") {
+		t.Fatal("the player bar shows the quality next to the panel")
+	}
+}
+
 // finishVideoAnim ends the transition of the video, as its last step does.
 func finishVideoAnim(t *testing.T, a App) App {
 	t.Helper()
