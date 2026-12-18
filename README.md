@@ -174,6 +174,8 @@ Music does not let other apps read its queue, and after a track started by a scr
 
 The previous and next keys of the keyboard (`F7` `F9`) follow that list too, from any app, while it is playing. macOS would give them to Music, so the player takes them first, which needs your terminal to be allowed in *Accessibility*; it listens only to the media keys, never to what you type. While nothing of the player is playing, they work as always.
 
+Skipping from anywhere else (the menu bar, the lock screen, another app) tells Music directly. The player notices it and answers with the next or the previous track of the list, so for a moment you may hear the one Music chose. It leaves alone what you choose in the window of Music, while that is the app in front.
+
 This only works while the player is open. If you quit it, Music finishes the current track and then plays Autoplay suggestions. Open the player again before the track ends and it takes the list back over.
 
 Tracks you play from the Music app itself are left to Music. Up Next then shows the playlist Music is playing, and pressing `Enter` on one of its tracks hands that playlist to the player.
@@ -309,7 +311,9 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── cava/                # cava child process (real audio levels)
     ├── config/              # Saved preferences, history, favorites and the list being played
     ├── lyrics/              # Lyrics from LRCLIB, LRC parsing, title cleaning
+    ├── mediakeys/           # Previous and next keys of the keyboard
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
+    ├── musicwatch/          # Announcements of Music when it changes tracks
     ├── radio/               # Station directory (Radio Browser), streams and playback
     ├── tempfile/            # Temporary files, and cleanup of those a crash left
     ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), thumbnails

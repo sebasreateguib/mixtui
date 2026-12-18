@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebasreateguib/mixtui/internal/applescript"
 	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/musicwatch"
 )
 
 // Music takes a moment to report what it was just told.
@@ -192,4 +193,22 @@ func searchLibrary(query string) tea.Cmd {
 		tracks, err := applescript.SearchLibrary(query)
 		return tracksMsg{ctx: trackContext{kind: kindSearch, value: query}, tracks: tracks, err: err}
 	}
+}
+
+// musicChangedMsg is Music saying that it plays something else, or stopped.
+type musicChangedMsg struct{}
+
+func waitMusic() tea.Cmd {
+	return func() tea.Msg { return musicChangedMsg(<-musicwatch.Changed()) }
+}
+
+// pollNow asks Music right away, or after the answer that is on its way, which
+// may be from before the change.
+func (a *App) pollNow() tea.Cmd {
+	a.pollAgain = a.polling
+	if a.polling {
+		return nil
+	}
+	a.polling = true
+	return pollNowPlaying()
 }

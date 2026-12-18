@@ -12,7 +12,7 @@ import (
 )
 
 func TestParseNowPlaying(t *testing.T) {
-	fields := []string{"playing", " Song ", "A || B", "Al\nbum", "200,5", "AAC", "true", "one", "70", "12.25"}
+	fields := []string{"playing", " Song ", "A || B", "Al\nbum", "200,5", "AAC", "true", "one", "70", "true", "12.25"}
 	got, err := parseNowPlaying(strings.Join(fields, "\x1f"))
 	if err != nil {
 		t.Fatal(err)
@@ -24,6 +24,7 @@ func TestParseNowPlaying(t *testing.T) {
 		ShuffleEnabled: true,
 		RepeatMode:     models.RepeatOne,
 		Volume:         70,
+		MusicInFront:   true,
 	}
 	if got != want {
 		t.Fatalf("got %+v", got)

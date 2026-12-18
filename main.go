@@ -5,17 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/sebasreateguib/mixtui/internal/artwork"
 	"github.com/sebasreateguib/mixtui/internal/config"
+	"github.com/sebasreateguib/mixtui/internal/musicwatch"
 	"github.com/sebasreateguib/mixtui/internal/ui"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
 // version is set by the release build.
 var version = "dev"
+
+// The main goroutine stays in the main thread, for musicwatch.
+func init() { runtime.LockOSThread() }
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
@@ -45,7 +50,8 @@ func main() {
 		tea.WithFPS(120),
 	)
 
-	_, err := p.Run()
+	var err error
+	musicwatch.Run(func() { _, err = p.Run() })
 	app.Close()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running mixtui: %v\n", err)

@@ -27,6 +27,13 @@ func playing(track models.Track, position float64, shuffle bool) nowPlayingMsg {
 	return nowPlayingMsg{Track: track, State: models.StatePlaying, Position: position, ShuffleEnabled: shuffle}
 }
 
+// chosenInMusic is playing a track with the window of Music in front.
+func chosenInMusic(track models.Track, position float64, shuffle bool) nowPlayingMsg {
+	msg := playing(track, position, shuffle)
+	msg.MusicInFront = true
+	return msg
+}
+
 // upNext returns the names on the Up Next panel, from the current track on.
 func upNext(a App) []string {
 	var names []string
@@ -169,7 +176,7 @@ func TestAdvanceFollowsUpNext(t *testing.T) {
 	}
 
 	// Another track chosen in Music is left alone, even if it is in the list.
-	b = send(t, playingMix(t), press("s"), playing(mixTracks()[30], 199.5, true))
+	b = send(t, playingMix(t), press("s"), chosenInMusic(mixTracks()[30], 199.5, true))
 	if b.advanceCmd(b.nowPlayingAt) != nil {
 		t.Fatal("took over what the user plays from Music")
 	}
@@ -245,10 +252,126 @@ func TestTakesBackFromAutoplay(t *testing.T) {
 		position float64
 		to       models.Track
 	}{{100, autoplay}, {195, models.Track{}}} {
-		a = send(t, playingMix(t), playing(mixTracks()[9], change.position, false), playing(change.to, 0.2, false))
+		a = send(t, playingMix(t), playing(mixTracks()[9], change.position, false), chosenInMusic(change.to, 0.2, false))
 		if a.expected.Name != "Song10" {
 			t.Fatalf("took over at %v from %q", change.position, change.to.Name)
 		}
+	}
+}
+
+// The menu bar and other apps tell Music to skip, which then plays a track of its
+// own: the app plays the one of the list.
+func TestFollowsSkipsFromOutside(t *testing.T) {
+	autoplay := models.Track{Name: "Suggested", Artist: "B", Duration: 180}
+	song := func(n int) models.Track { return mixTracks()[n-1] }
+	check := func(t *testing.T, a App, want string) {
+		t.Helper()
+		if got := upNext(a); len(got) == 0 || got[0] != want || a.expected.Name != want {
+			t.Fatalf("plays %v and expects %q, want %s", got, a.expected.Name, want)
+		}
+	}
+
+	for _, shuffle := range []bool{false, true} {
+		a := playingMix(t)
+		if shuffle {
+			a = send(t, a, press("s"))
+		}
+		order := upNext(a)
+		a = send(t, a, playing(song(10), 100, shuffle), playing(autoplay, 0.2, shuffle))
+		check(t, a, order[1])
+		// Nothing else is skipped while Music obeys.
+		a = send(t, a, playing(autoplay, 0.5, shuffle), playing(autoplay, 0.9, shuffle))
+		check(t, a, order[1])
+		// And again, with the moment in which Music says nothing.
+		next := mixTracks()[slices.IndexFunc(mixTracks(), func(t models.Track) bool { return t.Name == order[1] })]
+		a = send(t, a, playing(next, 1, shuffle), nowPlayingMsg{State: models.StateStopped}, playing(autoplay, 0.2, shuffle))
+		check(t, a, order[2])
+	}
+
+	// Music goes to the right track by itself: the list follows it.
+	check(t, send(t, playingMix(t), playing(song(10), 100, false), playing(song(11), 0.2, false)), "Song11")
+	check(t, send(t, playingMix(t), playing(song(10), 2, false), playing(song(9), 0.2, false)), "Song09")
+
+	// The track was chosen in Music.
+	a := send(t, playingMix(t), playing(song(10), 100, false), chosenInMusic(autoplay, 0.2, false))
+	if a.expected.Name != "Song10" || a.hasContextualPlayback() {
+		t.Fatal("took over a track chosen in Music")
+	}
+	if a = send(t, a, playing(models.Track{Name: "Another"}, 0.2, false)); a.hasContextualPlayback() {
+		t.Fatal("took over what came after it")
+	}
+
+	// After the last one there is nothing to play.
+	a = playingMix(t)
+	a.playIndex(40)
+	a = send(t, a, playing(song(40), 100, false), playing(autoplay, 0.2, false))
+	if a.hasContextualPlayback() {
+		t.Fatal("went on after the end of the list")
+	}
+}
+
+// Told to go back, Music starts the track over.
+func TestFollowsPreviousFromOutside(t *testing.T) {
+	song := mixTracks()[9]
+	settled := func(a App) App { // the app itself did nothing lately
+		a.jumpedAt = time.Time{}
+		return a
+	}
+	at := func(position float64) App { return settled(send(t, playingMix(t), playing(song, position, false))) }
+
+	a := send(t, at(100), playing(song, 0.3, false))
+	if got := upNext(a)[0]; got != "Song09" || a.expected.Name != got {
+		t.Fatalf("plays %s", got)
+	}
+
+	repeatOne := playing(song, 0.3, false)
+	repeatOne.RepeatMode = models.RepeatOne
+	paused := playing(song, 0.3, false)
+	paused.State = models.StatePaused
+	justPlayed := at(100)
+	justPlayed.jumpedAt = time.Now()
+	for name, tc := range map[string]struct {
+		a   App
+		msg nowPlayingMsg
+	}{
+		"moved back a bit":      {at(100), playing(song, 80, false)},
+		"had just started":      {at(1), playing(song, 0.3, false)},
+		"came to its end":       {at(195), playing(song, 0.3, false)},
+		"repeats one":           {at(100), repeatOne},
+		"paused":                {at(100), paused},
+		"moved in Music":        {at(100), chosenInMusic(song, 0.3, false)},
+		"moved by the app":      {justPlayed, playing(song, 0.3, false)},
+		"a bit late to advance": {at(100), playing(song, 101, false)},
+	} {
+		if a := send(t, tc.a, tc.msg); a.expected.Name != "Song10" {
+			t.Errorf("%s: went to %s", name, a.expected.Name)
+		}
+	}
+
+	// The first track of the list just starts over.
+	a = playingMix(t)
+	a.playIndex(1)
+	a = send(t, settled(send(t, a, playing(mixTracks()[0], 100, false))), playing(mixTracks()[0], 0.3, false))
+	if a.expected.Name != "Song01" {
+		t.Fatalf("went to %s", a.expected.Name)
+	}
+}
+
+// An answer on its way may be from before the change: Music is asked again.
+func TestAsksAgainWhenMusicChanges(t *testing.T) {
+	a := playingMix(t)
+	a.polling = false
+	if a = send(t, a, musicChangedMsg{}); !a.polling || a.pollAgain {
+		t.Fatal("did not ask")
+	}
+	if a = send(t, a, musicChangedMsg{}); !a.pollAgain {
+		t.Fatal("trusts the answer on its way")
+	}
+	if a = send(t, a, polledMsg(a.nowPlaying)); !a.polling || a.pollAgain {
+		t.Fatal("did not ask again")
+	}
+	if a = send(t, a, polledMsg(a.nowPlaying)); a.polling {
+		t.Fatal("keeps asking")
 	}
 }
 

@@ -84,6 +84,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			// Right away, so that nothing acts on the old position.
 			a.nowPlaying.Position = a.seek.sent
 			a.nowPlayingAt = time.Now()
+			a.jumpedAt = a.nowPlayingAt
 			return doSeek(a.seek.target)
 		}
 	}

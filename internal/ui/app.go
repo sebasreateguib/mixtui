@@ -153,6 +153,7 @@ type App struct {
 
 	nowPlaying models.NowPlaying
 	polling    bool // waiting for a polledMsg
+	pollAgain  bool // Music changed meanwhile
 	lastTrack  models.Track
 	seek       seek
 	volume     volume
@@ -170,6 +171,8 @@ type App struct {
 	expected           models.Track // started by the app
 	nowPlayingAt       time.Time    // when nowPlaying.Position was true
 	advancedAt         time.Time    // when the app last moved on to the next track
+	jumpedAt           time.Time    // when the app last changed the track or the position
+	ownAt              time.Time    // the last time Music was on the expected track
 	queueSeq           int
 	ownListAt          time.Time // last time a list of the app was playing
 
@@ -715,6 +718,7 @@ func (a App) Init() tea.Cmd {
 		a.waitYouTube(),
 		a.waitRadio(),
 		waitMediaKeys(),
+		waitMusic(),
 		fetchNowPlaying(),
 		fetchPlaylists(),
 		fetchUniqueStrings("artists"),
@@ -789,6 +793,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case polledMsg:
 		a.polling = false
 		cmds = append(cmds, a.receiveNowPlaying(models.NowPlaying(msg))...)
+		if a.pollAgain {
+			cmds = append(cmds, a.pollNow())
+		}
+
+	case musicChangedMsg:
+		cmds = append(cmds, a.pollNow(), waitMusic())
 
 	case seekedMsg:
 		a.seek.pending--
@@ -922,6 +932,8 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	var takeBack tea.Cmd
 	if changed { // before forgetting where the previous track was
 		takeBack = a.takeBackCmd(fresh, now)
+	} else if a.restarted(fresh, now) {
+		takeBack = a.playPreviousCmd()
 	}
 	a.lastTrack = track
 	a.nowPlaying = fresh
@@ -929,10 +941,13 @@ func (a *App) receiveNowPlaying(fresh models.NowPlaying) []tea.Cmd {
 	if !fresh.PositionAt.IsZero() && a.seek.pending == 0 {
 		a.nowPlayingAt = fresh.PositionAt
 	}
+	if track.Name != "" && track.Same(a.expected) {
+		a.ownAt = now
+	}
 	a.syncNowPlayingPanel()
 	a.tracks.SetCurrent(track)
 	if !changed {
-		return nil
+		return []tea.Cmd{takeBack}
 	}
 
 	if takeBack != nil {

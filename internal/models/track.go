@@ -59,6 +59,9 @@ type NowPlaying struct {
 	ArtworkPath    string // path to temp JPEG artwork file, "" if none
 	Video          VideoStats
 
+	// MusicInFront is whether Music is the app the user is looking at.
+	MusicInFront bool
+
 	// Live is a radio station: it has no length, Position is how long it has
 	// been on, and Station its name, when Track is the song it plays.
 	Live    bool

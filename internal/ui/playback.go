@@ -107,6 +107,8 @@ func (a App) step(delta int) int {
 // playIndex plays a track of the context.
 func (a *App) playIndex(index int) tea.Cmd {
 	a.syncPlaybackPosition(index)
+	a.jumpedAt = time.Now()
+	a.ownAt = time.Time{} // not until Music is on the new one
 	if tracks := a.playbackTracks(); index <= len(tracks) {
 		a.expected = tracks[index-1]
 	}
@@ -186,26 +188,90 @@ func (a *App) advanceCmd(now time.Time) tea.Cmd {
 	return a.playIndex(index)
 }
 
-// takeBackCmd is for when Music moved on from the current track to another one
-// before the app did, because of a crossfade or a slow reply. It returns nil if
-// the app does not have to correct it.
+// takeBackCmd is for when Music left the current track for another one: before
+// the app did, because of a crossfade or a slow reply, or because it was told to
+// skip it from outside of the app. It returns nil if the app does not have to
+// correct it.
 func (a *App) takeBackCmd(fresh models.NowPlaying, now time.Time) tea.Cmd {
 	margin := endMargin
 	if fresh.Track.Name == "" { // stopped, or it did not answer
 		margin = advanceBefore
 	}
-	if fresh.State == models.StatePaused || !a.endsWithin(margin, now) {
-		return nil
+	index := 0
+	if fresh.State != models.StatePaused && a.endsWithin(margin, now) {
+		index = a.following()
+	} else {
+		index = a.skippedTo(fresh, now)
 	}
-	index := a.following()
 	if index == 0 || index > len(a.playbackTracks()) {
 		return nil
 	}
 	if next := a.playbackTracks()[index-1]; fresh.Track.Same(next) {
 		a.expected = next // Music agrees
+		a.syncPlaybackPosition(index)
 		return nil
 	}
 	a.advancedAt = now
+	return a.playIndex(index)
+}
+
+// The menu bar, the lock screen, headphones and other apps tell Music itself to
+// skip a track, and nothing says that they did. The app sees the result, a track
+// that it did not start, and answers with the one of the list.
+
+// startOfTrack is the position, in seconds, up to which a track has just started.
+const startOfTrack = 1.5
+
+// skippedTo returns the index of the track that Music was told to skip to, 0 if
+// it was not that.
+func (a App) skippedTo(fresh models.NowPlaying, now time.Time) int {
+	// With Music in front, it is the user who chose the track there.
+	if fresh.Track.Name == "" || fresh.MusicInFront || a.radioActive() || a.ytActive() ||
+		!a.hasContextualPlayback() || a.expected.Name == "" || fresh.Track.Same(a.expected) {
+		return 0
+	}
+	// Music may say nothing for a moment while it changes tracks.
+	if a.ownAt.IsZero() || now.Sub(a.ownAt) > stalePosition {
+		return 0
+	}
+	tracks := a.playbackTracks()
+	is := func(index int) bool {
+		return index > 0 && index <= len(tracks) && fresh.Track.Same(tracks[index-1])
+	}
+	next, previous := a.following(), a.step(-1)
+	if is(next) {
+		return next
+	}
+	if is(previous) {
+		return previous
+	}
+	return next
+}
+
+// restarted reports whether Music was told to go to the previous track, which it
+// does by starting the current one over.
+func (a App) restarted(fresh models.NowPlaying, now time.Time) bool {
+	was := a.nowPlaying
+	if !a.hasContextualPlayback() || a.expected.Name == "" || !fresh.Track.Same(a.expected) ||
+		fresh.MusicInFront || a.radioActive() || a.ytActive() ||
+		fresh.State != models.StatePlaying || was.State != models.StatePlaying {
+		return false
+	}
+	// Not if it was the app, nor if the track came to its end and repeats.
+	if now.Sub(a.jumpedAt) < stalePosition || fresh.RepeatMode == models.RepeatOne ||
+		was.Track.Duration-was.Position <= endMargin.Seconds() {
+		return false
+	}
+	return was.Position > startOfTrack*2 && fresh.Position <= startOfTrack
+}
+
+// playPreviousCmd plays the previous track, if the list has one.
+func (a *App) playPreviousCmd() tea.Cmd {
+	index := a.step(-1)
+	if index == 0 {
+		return nil // it already started over
+	}
+	a.advancedAt = time.Now()
 	return a.playIndex(index)
 }
 

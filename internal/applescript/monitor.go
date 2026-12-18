@@ -34,6 +34,7 @@ repeat
 	set repeatMode to "off"
 	set vol to 0
 	set pos to 0
+	set inFront to false
 	tell application "Music"
 		set theState to player state as string
 		if theState is not "stopped" then
@@ -52,10 +53,13 @@ repeat
 			set vol to sound volume
 		end try
 		try
+			set inFront to frontmost
+		end try
+		try
 			set pos to player position
 		end try
 	end tell
-	set answer to ({theState} & cols & {shuffleOn, repeatMode, vol, pos}) as string
+	set answer to ({theState} & cols & {shuffleOn, repeatMode, vol, inFront, pos}) as string
 	theOutput's writeData:((current application's NSString's stringWithString:(answer & (character id 30)))'s dataUsingEncoding:4)
 end repeat`
 
@@ -174,7 +178,7 @@ func GetNowPlaying() (models.NowPlaying, error) {
 
 func parseNowPlaying(answer string) (models.NowPlaying, error) {
 	f := strings.Split(answer, "\x1f")
-	if len(f) != 10 {
+	if len(f) != 11 {
 		return models.NowPlaying{}, fmt.Errorf("unexpected reply from Music: %d fields", len(f))
 	}
 	volume, _ := strconv.Atoi(f[8])
@@ -190,7 +194,8 @@ func parseNowPlaying(answer string) (models.NowPlaying, error) {
 		ShuffleEnabled: f[6] == "true",
 		RepeatMode:     parseRepeat(f[7]),
 		Volume:         volume,
-		Position:       parseDecimal(f[9]),
+		MusicInFront:   f[9] == "true",
+		Position:       parseDecimal(f[10]),
 	}, nil
 }
 
