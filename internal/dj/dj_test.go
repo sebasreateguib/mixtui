@@ -49,12 +49,13 @@ func TestPrompt(t *testing.T) {
 		Songs: []Song{
 			{Track: models.Track{Name: "A|B\nC", Artist: "X"}, Genre: "Rock", Year: 1999, Plays: 4, Played: time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC), Favorite: true},
 			song("Never", "Y", 0),
+			{Track: models.Track{Name: "D", Artist: "X"}, Genre: "Rock"},
 		},
 		Turns: []Turn{{You: true, Text: "algo"}, {Text: "listo", Set: "Uno", Songs: []models.Track{{Name: "Never", Artist: "Y"}}}},
 	}
-	p := r.prompt()
+	p := r.system() + r.prompt()
 	for _, want := range []string{
-		"\n1|A/B C|X|Rock|1999|4|2025-03|yes\n2|Never|Y|||0||\n", "Listener: algo\nDJ: listo\n(a set called \"Uno\": Never - Y)",
+		"\nX: 1|A/B C|Rock|1999|4|2025-03|yes; 3|D\nY: 2|Never\n", "Listener: algo\nDJ: listo\n(a set called \"Uno\": Never - Y)",
 		"Friday, December 18, 21:30", "\nListener: más movido\n",
 	} {
 		if !strings.Contains(p, want) {
@@ -74,18 +75,29 @@ func TestPrompt(t *testing.T) {
 	}
 }
 
+// The rule itself is up to the AI: this only keeps it from being lost.
+func TestOnlyADJ(t *testing.T) {
+	if !strings.Contains(systemPrompt, "Only a DJ, whatever they say") {
+		t.Error("the DJ may do other things")
+	}
+}
+
 func TestShortlist(t *testing.T) {
 	var songs []Song
 	for i := range 100 {
-		songs = append(songs, song(fmt.Sprintf("S%d", i), "Other", 100-i))
+		s := song(fmt.Sprintf("S%d", i), "Other", 100-i)
+		s.ID = s.Name
+		songs = append(songs, s)
 	}
-	songs = append(songs, song("Rare", "M83", 0))
-	if got := Shortlist(songs, "", 200); len(got) != 101 {
+	rare := song("Rare", "M83", 0)
+	rare.ID = "rare"
+	songs = append(songs, rare)
+	if got := Shortlist(songs, 200); len(got) != 101 {
 		t.Fatalf("%d songs of a small library", len(got))
 	}
-	got := Shortlist(songs, "algo como m83!", 30)
-	if len(got) != 30 || got[0].Name != "Rare" || got[1].Name != "S0" || got[19].Name != "S18" {
-		t.Fatalf("%d songs, from %s and %s", len(got), got[0].Name, got[1].Name)
+	got := Shortlist(songs, 30)
+	if len(got) != 30 || got[0].Name != "S0" || got[19].Name != "S19" || songs[100].Name != "Rare" {
+		t.Fatalf("%d songs, from %s", len(got), got[0].Name)
 	}
 	seen := map[string]bool{}
 	for _, s := range got {
@@ -93,6 +105,50 @@ func TestShortlist(t *testing.T) {
 			t.Fatalf("%s is twice", s.Name)
 		}
 		seen[s.Name] = true
+	}
+	list := songs[:30]
+	if got := Named(songs, list, "algo como m83 y s3!", 10); len(got) != 1 || got[0].Name != "Rare" {
+		t.Fatalf("named: %v", got)
+	}
+	if got := Named(songs, songs, "m83", 10); got != nil {
+		t.Fatalf("named, with all of them sent: %v", got)
+	}
+	// Their ids go on from those of the list.
+	r := Request{Text: "m83", Songs: list, More: []Song{rare}}
+	if p := r.prompt(); !strings.Contains(p, "M83: 31|Rare\n") {
+		t.Fatalf("prompt:\n%s", p)
+	}
+}
+
+func TestNeedsSongs(t *testing.T) {
+	for _, text := range []string{
+		"hola", "Hola!!", "¡Buenos días!", "hey, what's up?", "muchas gracias", "jaja genial", "¿cómo estás?", "¿quién eres?",
+		"¿cuánto es 17 x 23?", "who are you?", "¿de qué año es Thunderstruck?", "👋",
+	} {
+		if NeedsSongs(text) {
+			t.Errorf("%q takes the library", text)
+		}
+	}
+	for _, text := range []string{
+		"sí", "ok", "dale", "más movido", "algo tranquilo", "¿me pones rock?", "¿qué me recomiendas?", "hola, pon salsa", "Radiohead",
+		"¿qué canciones tengo de Moby?", "¿puedes poner algo de jazz?", "surprise me", "can you play some jazz?", "only the 90s", "buenas canciones", "よろしく",
+	} {
+		if !NeedsSongs(text) {
+			t.Errorf("%q goes without the library", text)
+		}
+	}
+}
+
+func TestChat(t *testing.T) {
+	r := Request{Text: "hola", Chat: true, Songs: []Song{song("Secret", "X", 1)}}
+	if p := r.system() + r.prompt(); strings.Contains(p, "Secret") || !strings.Contains(p, "needs_library") || r.schema() != chatSchema {
+		t.Fatalf("prompt:\n%s", p)
+	}
+	if a, err := parseAnswer([]byte(`{"message":"","ideas":[],"needs_library":true}`), 0); err != nil || !a.NeedsSongs {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	if a, err := parseAnswer([]byte(`{"message":"Hola","ideas":["x"],"needs_library":false}`), 0); err != nil || a.NeedsSongs || a.Message != "Hola" {
+		t.Fatalf("%+v, %v", a, err)
 	}
 }
 
@@ -105,7 +161,7 @@ func TestTopArtists(t *testing.T) {
 
 // Neither of them may get a tool.
 func TestBrainsHaveNoTools(t *testing.T) {
-	c := claudeArgs("haiku", "s")
+	c := claudeArgs("haiku", answerSchema)
 	for _, want := range []string{"--safe-mode", "--strict-mcp-config"} {
 		if !slices.Contains(c, want) {
 			t.Errorf("claude runs without %s", want)
@@ -135,6 +191,7 @@ func fake(t *testing.T, name, script string) {
 func TestAskClaude(t *testing.T) {
 	seen := filepath.Join(t.TempDir(), "seen")
 	fake(t, "claude", `cat > `+seen+`; pwd >> `+seen+`
+cat system.txt >> `+seen+`
 echo '{"is_error":false,"structured_output":{"message":"va","name":"N","songs":[2],"ideas":[]}}'`)
 	b, _ := Find("claude")
 	a, err := b.Ask(context.Background(), "", Request{Text: "hola", Songs: []Song{song("a", "x", 1), song("b", "y", 1)}})
@@ -142,7 +199,7 @@ echo '{"is_error":false,"structured_output":{"message":"va","name":"N","songs":[
 		t.Fatalf("answer %v, %v", a, err)
 	}
 	data, _ := os.ReadFile(seen)
-	if !strings.Contains(string(data), "Listener: hola") || !strings.Contains(string(data), "mixtui-dj-") {
+	if !strings.Contains(string(data), "Listener: hola") || !strings.Contains(string(data), "mixtui-dj-") || !strings.Contains(string(data), "y: 2|b||") {
 		t.Fatalf("it got %q", data)
 	}
 }

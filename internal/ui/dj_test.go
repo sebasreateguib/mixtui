@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -41,7 +40,7 @@ func asked(t *testing.T, a App, text, name string, places ...int) App {
 	if a.dj.asking == nil {
 		t.Fatal("nothing was asked")
 	}
-	a = send(t, a, djLibraryMsg{seq: a.dj.seq, ctx: context.Background(), songs: djSongs()})
+	a = send(t, a, djLibraryMsg{seq: a.dj.seq, songs: djSongs()})
 	answer := dj.Answer{Message: "Here you go", Name: name, Ideas: []string{"más lento"}}
 	for _, p := range places {
 		answer.Songs = append(answer.Songs, p-1)
@@ -81,7 +80,7 @@ func TestDJMakesASet(t *testing.T) {
 		t.Fatalf("asked %q", a.dj.asking.request.text)
 	}
 	wantOn(t, a, "Reading your library")
-	a = send(t, a, djLibraryMsg{seq: a.dj.seq, ctx: context.Background(), songs: djSongs()})
+	a = send(t, a, djLibraryMsg{seq: a.dj.seq, songs: djSongs()})
 	wantOn(t, a, "40 songs, 780 plays", "Choosing the songs", "about 8 s left")
 	if b := send(t, a, press("más"), press("enter")); len(b.dj.messages) != 1 {
 		t.Fatal("two requests at once")
@@ -152,6 +151,51 @@ func TestDJCancelAndFailure(t *testing.T) {
 	a = send(t, a, press("y"), press("esc"), press("esc"), press("d")) // y goes to the box
 	if a.dj.on || a.yt.on {
 		t.Fatal("d did not go back to the library")
+	}
+}
+
+// The songs are most of what a request costs: they do not go with a greeting.
+func TestDJSmallTalk(t *testing.T) {
+	a := djOn(t, filledApp(t))
+	a = send(t, a, press("hola"), press("enter"))
+	if !a.dj.asking.chat {
+		t.Fatal("the library goes with a greeting")
+	}
+	wantOn(t, a, "Thinking")
+	b := send(t, a, djAnswerMsg{seq: a.dj.seq, took: time.Second, answer: dj.Answer{Message: "Hola, ¿qué ponemos?"}})
+	wantOn(t, b, "¿qué ponemos?")
+	if b.dj.asking != nil || len(b.dj.sets) != 0 || len(b.config.DJ.Seconds) != 0 {
+		t.Fatal("a greeting counted as a set")
+	}
+	// The DJ can ask for them.
+	a = send(t, a, djAnswerMsg{seq: a.dj.seq, answer: dj.Answer{NeedsSongs: true}})
+	if a.dj.asking == nil || a.dj.asking.chat {
+		t.Fatal("it did not get the library")
+	}
+	wantOn(t, a, "Reading your library")
+	a = send(t, a, djLibraryMsg{seq: a.dj.seq, songs: djSongs()})
+	a = send(t, a, djAnswerMsg{seq: a.dj.seq, songs: djSongs(), answer: dj.Answer{Name: "Va", Songs: []int{1}}})
+	if len(a.dj.sets) != 1 {
+		t.Fatal("no set")
+	}
+}
+
+// The list stays as it was sent while the library has the same songs.
+func TestDJKeepsTheList(t *testing.T) {
+	a := djOn(t, filledApp(t))
+	songs := djSongs()
+	first := a.djSongsFrom(songs)
+	played := djSongs()
+	played[3].Plays = 99
+	if got := a.djSongsFrom(played); got[3].Plays != first[3].Plays {
+		t.Fatal("a play changed the list")
+	}
+	if got := a.djSongsFrom(played[1:]); len(got) != len(songs)-1 {
+		t.Fatal("the library changed and the list did not")
+	}
+	a.dj.list.at = time.Now().Add(-2 * djListLife)
+	if got := a.djSongsFrom(played[1:]); got[2].Plays != 99 {
+		t.Fatal("an old list is still in use")
 	}
 }
 
@@ -291,7 +335,7 @@ func TestPastSets(t *testing.T) {
 func TestDJFillsTheTerminal(t *testing.T) {
 	a := asked(t, djOn(t, filledApp(t)), strings.Repeat("a very long request ", 12), "A name that is rather long for a set 日本語", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 	asking := send(t, a, press("algo"), press("enter"))
-	asking = send(t, asking, djLibraryMsg{seq: asking.dj.seq, ctx: context.Background(), songs: djSongs()})
+	asking = send(t, asking, djLibraryMsg{seq: asking.dj.seq, songs: djSongs()})
 	picking := send(t, a, tea.KeyMsg{Type: tea.KeyCtrlG})
 	for name, a := range map[string]App{"set": a, "asking": asking, "picking": picking} {
 		for _, size := range [][2]int{{60, 16}, {61, 17}, {80, 24}, {99, 40}, {100, 30}, {140, 45}, {220, 70}} {

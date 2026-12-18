@@ -25,7 +25,7 @@ type Brain struct {
 	Usual   time.Duration // how long an answer takes, until it is known
 	Install string        // where to get it
 
-	run func(ctx context.Context, dir, model, system, prompt string) ([]byte, error)
+	run func(ctx context.Context, dir, model string, r Request) ([]byte, error)
 }
 
 // Brains are the ones the app knows.
@@ -82,29 +82,38 @@ func (b Brain) Ask(ctx context.Context, model string, r Request) (Answer, error)
 		return Answer{}, err
 	}
 	defer os.RemoveAll(dir)
-	out, err := b.run(ctx, dir, b.Model(model), systemPrompt, r.prompt())
+	for name, text := range map[string]string{systemFile: r.system(), schemaFile: r.schema()} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			return Answer{}, err
+		}
+	}
+	out, err := b.run(ctx, dir, b.Model(model), r)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Answer{}, ctxErr
 	}
 	if err != nil {
 		return Answer{}, fmt.Errorf("%s: %w", b.Title, err)
 	}
-	return parseAnswer(out, len(r.Songs))
+	return parseAnswer(out, len(r.Songs)+len(r.More))
 }
 
+// The files of a request, in its directory.
+const systemFile, schemaFile, answerFile = "system.txt", "schema.json", "answer.json"
+
 // claudeArgs runs Claude without tools, and without the settings,
-// instructions, plugins and servers of the user.
-func claudeArgs(model, system string) []string {
+// instructions, plugins and servers of the user. The songs go in the system
+// prompt: Claude keeps it for a while, and the next message reuses it.
+func claudeArgs(model, schema string) []string {
 	return []string{
 		"-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
 		"--disable-slash-commands", "--no-session-persistence",
-		"--model", model, "--system-prompt", system,
-		"--output-format", "json", "--json-schema", answerSchema,
+		"--model", model, "--system-prompt-file", systemFile,
+		"--output-format", "json", "--json-schema", schema,
 	}
 }
 
-func runClaude(ctx context.Context, dir, model, system, prompt string) ([]byte, error) {
-	out, stderr, err := command(ctx, dir, prompt, "claude", claudeArgs(model, system)...)
+func runClaude(ctx context.Context, dir, model string, r Request) ([]byte, error) {
+	out, stderr, err := command(ctx, dir, r.prompt(), "claude", claudeArgs(model, r.schema())...)
 	var reply struct {
 		IsError bool            `json:"is_error"`
 		Result  string          `json:"result"`
@@ -147,13 +156,8 @@ func codexArgs(dir, model string) []string {
 	return append(args, "-") // the prompt comes from the input
 }
 
-const schemaFile, answerFile = "schema.json", "answer.json"
-
-func runCodex(ctx context.Context, dir, model, system, prompt string) ([]byte, error) {
-	if err := os.WriteFile(filepath.Join(dir, schemaFile), []byte(answerSchema), 0o600); err != nil {
-		return nil, err
-	}
-	_, stderr, err := command(ctx, dir, system+"\n\n"+prompt, "codex", codexArgs(dir, model)...)
+func runCodex(ctx context.Context, dir, model string, r Request) ([]byte, error) {
+	_, stderr, err := command(ctx, dir, r.system()+"\n"+r.prompt(), "codex", codexArgs(dir, model)...)
 	if err != nil {
 		return nil, explain(err, stderr)
 	}

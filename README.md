@@ -114,6 +114,8 @@ https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
 - **You decide what happens** — `Enter` plays the set, `Ctrl+A` puts it after the current song, and `Ctrl+S` saves it as a playlist in Music. Nothing starts by itself
 - **Vibes, Past sets and Your taste** — requests of one key, the sets it made before (kept between runs) and sets around the artists you play the most
 - **Uses the AI you already have** — [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex), with your own account and no API key. It asks which one the first time (`Ctrl+G` changes it), and uses it only when you ask for something
+- **Only a DJ** — it talks about music and nothing else: no code, no homework
+- **Easy on your plan** — the list of your library goes only with the requests that need it, not with a "hello", and Claude reuses it from one message to the next
 - **Private** — the AI gets the list of your library (titles, artists, genres, years, plays) and what you write in the chat. It runs without any tool: it cannot read your files or run commands
 
 ### All modes

@@ -32,6 +32,8 @@ const (
 	maxDJTaste = 30
 	// maxDJTurns is how many messages of the conversation go with a request.
 	maxDJTurns = 10
+	// maxDJNamed is how many songs are added for being named in a request.
+	maxDJNamed = 200
 
 	djTimeout = 3 * time.Minute
 )
@@ -73,6 +75,7 @@ type djState struct {
 	revision int // grows with every change to the conversation
 
 	songs int             // in the library, 0 until it is known
+	list  djList          // the songs that were sent last
 	sets  []*config.DJSet // newest first, kept between runs
 
 	asking  *djAsking // the request that is being answered
@@ -99,8 +102,22 @@ type djRequest struct {
 	button      bool
 }
 
+// djList are the songs that go with the requests. They stay the same for a
+// while, even if their plays change, because an AI that has just read them does
+// not have to read them again.
+type djList struct {
+	songs []dj.Song
+	ids   string // of the whole library, to tell if it changed
+	at    time.Time
+}
+
+// djListLife is about how long Claude remembers what it read.
+const djListLife = 55 * time.Minute
+
 type djAsking struct {
 	seq      int
+	ctx      context.Context
+	chat     bool // asked without the songs
 	request  djRequest
 	brain    dj.Brain
 	model    string
@@ -120,7 +137,6 @@ type origin struct {
 // djLibraryMsg is the library, for the request seq, or to show what it has.
 type djLibraryMsg struct {
 	seq   int
-	ctx   context.Context
 	songs []dj.Song
 	err   error
 }
@@ -218,7 +234,7 @@ func (a *App) toggleDJ() tea.Cmd {
 	}
 	cmds := []tea.Cmd{a.focusPanel(panelTracks)}
 	if a.dj.songs == 0 {
-		cmds = append(cmds, fetchDJLibrary(context.Background(), 0))
+		cmds = append(cmds, fetchDJLibrary(0))
 	}
 	if _, ok := dj.Find(a.config.DJ.Brain); !ok {
 		a.openDJPicker()
@@ -232,10 +248,10 @@ func (a *App) writeToDJ() tea.Cmd {
 	return a.dj.input.Focus()
 }
 
-func fetchDJLibrary(ctx context.Context, seq int) tea.Cmd {
+func fetchDJLibrary(seq int) tea.Cmd {
 	return func() tea.Msg {
 		songs, err := applescript.GetLibrary()
-		return djLibraryMsg{seq, ctx, songs, err}
+		return djLibraryMsg{seq, songs, err}
 	}
 }
 
@@ -267,18 +283,36 @@ func (a *App) receiveDJLibrary(msg djLibraryMsg) tea.Cmd {
 		a.djFailed(errors.New("your library is empty: add some music to it first"))
 		return nil
 	}
-	asking.choosing = time.Now()
+	asking.choosing, asking.chat = time.Now(), false
 	for _, s := range msg.songs {
 		asking.plays += s.Plays
 	}
 	r := a.djPrompt(asking.request)
-	r.Songs = dj.Shortlist(msg.songs, asking.request.text+" "+asking.request.asked, dj.MaxSongs)
-	brain, model, seq := asking.brain, asking.model, asking.seq
+	r.Songs = a.djSongsFrom(msg.songs)
+	r.More = dj.Named(msg.songs, r.Songs, asking.request.text+" "+asking.request.asked, maxDJNamed)
+	return asking.ask(r)
+}
+
+// ask passes r to the AI.
+func (q djAsking) ask(r dj.Request) tea.Cmd {
 	return func() tea.Msg {
 		start := time.Now()
-		answer, err := brain.Ask(msg.ctx, model, r)
-		return djAnswerMsg{seq, r.Songs, answer, time.Since(start), err}
+		answer, err := q.brain.Ask(q.ctx, q.model, r)
+		return djAnswerMsg{q.seq, slices.Concat(r.Songs, r.More), answer, time.Since(start), err}
 	}
+}
+
+// djSongsFrom returns the songs of the library to send: those of the last time,
+// unless the library changed or it was long ago.
+func (a *App) djSongsFrom(library []dj.Song) []dj.Song {
+	var ids strings.Builder
+	for _, s := range library {
+		ids.WriteString(s.ID + " ")
+	}
+	if l := a.dj.list; l.ids != ids.String() || time.Since(l.at) > djListLife {
+		a.dj.list = djList{dj.Shortlist(library, dj.MaxSongs), ids.String(), time.Now()}
+	}
+	return a.dj.list.songs
 }
 
 // djPrompt is the request without the songs: the words and what was said before.
@@ -333,12 +367,20 @@ func (a *App) askDJ(req djRequest) tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), djTimeout)
 	a.dj.seq++
 	a.dj.asking = &djAsking{
-		seq: a.dj.seq, request: req, brain: brain, model: a.config.DJ.Model, cancel: cancel, since: time.Now(),
+		seq: a.dj.seq, ctx: ctx, request: req, chat: !req.button && !dj.NeedsSongs(req.asked),
+		brain: brain, model: a.config.DJ.Model, cancel: cancel, since: time.Now(),
 	}
 	a.djSay(djMessage{you: true, text: req.text, asked: req.asked, button: req.button})
 	a.dj.input.SetValue("")
 	a.dj.idea = -1
-	cmds := []tea.Cmd{a.focusPanel(panelTracks), fetchDJLibrary(ctx, a.dj.seq)}
+	cmds := []tea.Cmd{a.focusPanel(panelTracks)}
+	if a.dj.asking.chat {
+		r := a.djPrompt(req)
+		r.Chat = true
+		cmds = append(cmds, a.dj.asking.ask(r))
+	} else {
+		cmds = append(cmds, fetchDJLibrary(a.dj.seq))
+	}
 	if !a.dj.moves {
 		a.dj.moves = true
 		cmds = append(cmds, djAnimCmd())
@@ -393,13 +435,25 @@ func (a *App) receiveDJAnswer(msg djAnswerMsg) tea.Cmd {
 		a.noticeDJ("The Super DJ could not make your set")
 		return nil
 	}
+	if msg.answer.NeedsSongs {
+		if !asking.chat {
+			a.djFailed(errors.New("the answer could not be understood, try again"))
+			return nil
+		}
+		asking.chat = false
+		a.dj.revision++
+		return fetchDJLibrary(asking.seq)
+	}
 	a.stopAsking()
 	a.dj.ideas, a.dj.idea = msg.answer.Ideas, -1
 	if len(a.dj.ideas) == 0 {
 		a.dj.ideas = firstIdeas
 	}
-	a.learnDJTime(asking.brain.Label(asking.model), msg.took)
-	save := a.saveConfig()
+	var save tea.Cmd
+	if !asking.chat { // without the songs it takes less
+		a.learnDJTime(asking.brain.Label(asking.model), msg.took)
+		save = a.saveConfig()
+	}
 
 	m := djMessage{text: msg.answer.Message}
 	if len(msg.answer.Songs) == 0 {
@@ -768,7 +822,8 @@ func (a *App) handleDJKey(key string) (cmd tea.Cmd, ok bool) {
 		return nil, true
 	case "R":
 		a.setNotice("Reading the library…")
-		return fetchDJLibrary(context.Background(), 0), true
+		a.dj.list = djList{}
+		return fetchDJLibrary(0), true
 	case "c", "f", "o":
 		return nil, true // of the lists of tracks
 	}
@@ -861,6 +916,9 @@ func (a App) djChat() panels.DJChat {
 		now := time.Now()
 		c.Time, c.Ideas = now.Sub(q.since).Seconds(), nil
 		m := panels.DJMessage{Steps: []panels.DJStep{{Text: "Reading your library"}}, Left: "esc cancels"}
+		if q.chat {
+			m.Steps = []panels.DJStep{{Text: "Thinking", Detail: q.brain.Label(q.model)}}
+		}
 		if !q.choosing.IsZero() {
 			m.Steps = []panels.DJStep{
 				{Text: "Read your library", Detail: fmt.Sprintf("%s songs, %s plays", thousands(a.dj.songs), thousands(q.plays)), Done: true},
