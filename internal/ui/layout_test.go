@@ -64,3 +64,46 @@ func TestTallWindowInEveryMode(t *testing.T) {
 		}
 	}
 }
+
+// In a wide window with little height, things go side by side to be larger.
+func TestShortWindowUsesItsWidth(t *testing.T) {
+	short := tea.WindowSizeMsg{Width: 180, Height: 25}
+	a := send(t, onAir(radioApp(t), "Artist - Song"), short)
+	if !a.layout.nowPlayingBeside {
+		t.Fatal("the text of Now Playing is below the artwork")
+	}
+	wantOn(t, a, "ON AIR", "VOL", "TUNE", "Song", "Up Next") // the whole radio
+
+	a = send(t, loadingVideo(t), short)
+	if s := a.videoSpace(); !s.beside || s.rows < 12 || s.h != a.layout.colsH {
+		t.Fatalf("video %+v", s)
+	}
+	wantOn(t, a, "Video", "[4]─YouTube", "Second video", "Now Playing")
+
+	// With height to spare, everything is where it was.
+	a = send(t, a, tea.WindowSizeMsg{Width: 140, Height: 45})
+	if a.videoSpace().beside || a.layout.nowPlayingBeside {
+		t.Fatal("a large window is laid out as a short one")
+	}
+}
+
+func TestVideoFitsAtEverySize(t *testing.T) {
+	a := loadingVideo(t)
+	for w := minWidth; w <= 240; w += 5 {
+		for h := minHeight; h <= 80; h += 3 {
+			a := send(t, a, tea.WindowSizeMsg{Width: w, Height: h})
+			checkScreen(t, a)
+			s := a.videoSpace()
+			if s.h == 0 {
+				continue
+			}
+			box, pic := a.videoTarget()
+			if pic.x <= box.x || pic.y <= box.y || pic.x+pic.w >= box.x+box.w || pic.y+pic.h >= box.y+box.h {
+				t.Fatalf("%dx%d: picture %+v out of its panel %+v", w, h, pic, box)
+			}
+			if lw, lh := a.ytListSize(); lw < minListWidth || lh < minQueueRows {
+				t.Fatalf("%dx%d: the results get %dx%d", w, h, lw, lh)
+			}
+		}
+	}
+}

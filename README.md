@@ -311,6 +311,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 | Size | What is shown |
 |------|---------------|
 | 100 columns or more | Everything: lists, Tracks, Now Playing and Up Next |
+| Wide, with few rows | The same, with the video next to the results, and the text next to the artwork |
 | 60 – 99 columns, 32 rows or more | Everything too, with Now Playing and Up Next in a strip below the rest |
 | 60 – 99 columns, less than 32 rows | Now Playing is hidden, and Up Next (`5`) replaces Tracks while focused |
 | 24 rows or more | The visualizer |

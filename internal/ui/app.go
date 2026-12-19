@@ -553,8 +553,7 @@ func (a *App) relayout() {
 		list.SetSize(a.layout.mainW, a.layout.tracksH)
 		list.SetFocused(a.focus == panelTracks)
 	}
-	videoH, _, _ := a.videoArea()
-	a.yt.list.SetSize(a.layout.mainW, a.layout.colsH-videoH)
+	a.yt.list.SetSize(a.ytListSize())
 	a.yt.list.SetFocused(a.focus == panelTracks)
 	a.placeVideo()
 	for _, q := range []*panels.QueuePanel{&a.queue, &a.yt.upNext, &a.radio.upNext} {
@@ -562,7 +561,7 @@ func (a *App) relayout() {
 		q.SetFocused(a.focus == panelQueue)
 	}
 	if a.layout.complete() {
-		a.nowPlayingPanel.SetSize(a.layout.nowPlayingW, a.layout.nowPlayingH, a.layout.stripH > 0)
+		a.nowPlayingPanel.SetSize(a.layout.nowPlayingW, a.layout.nowPlayingH, a.layout.nowPlayingBeside)
 	}
 }
 
@@ -1148,13 +1147,16 @@ func (a App) mainColumn() []string {
 	}
 
 	if a.yt.on {
-		videoH, cols, rows := a.videoArea()
-		main := a.videoPanel(videoH, cols, rows)
-		listH := l.colsH - videoH
-		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
-			return fitLines(a.yt.list.View(), l.mainW, listH)
-		})...)
-		return main
+		space := a.videoSpace()
+		video := a.videoPanel(space)
+		listW, listH := a.ytListSize()
+		list := a.cache.ytList.get(listKey{listW, listH, a.yt.list.Revision()}, func() []string {
+			return fitLines(a.yt.list.View(), listW, listH)
+		})
+		if space.beside {
+			return joinColumns(video, list)
+		}
+		return append(video, list...)
 	}
 	if a.dj.on {
 		return a.djLines()

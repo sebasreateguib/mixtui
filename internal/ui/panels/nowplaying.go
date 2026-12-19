@@ -61,13 +61,22 @@ func (n *NowPlayingPanel) MoveRadio(levels []byte, dt float64) {
 }
 
 // NowPlayingHeight returns the height the panel needs for the largest artwork
-// that fits, leaving at least reserved rows of maxHeight free.
-func NowPlayingHeight(width, maxHeight, reserved int) int {
+// that fits, leaving at least reserved rows of maxHeight free, and whether the
+// text goes beside it: where there is little height, that makes it larger.
+func NowPlayingHeight(width, maxHeight, reserved int) (height int, beside bool) {
 	rows := min((width-4)/2, maxArtRows, maxHeight-reserved-nowPlayingChrome)
+	if r := besideArtRows(width, maxHeight-reserved); r >= max(minArtRows, rows+3) {
+		return r + 2, true
+	}
 	if rows < minArtRows {
 		rows = -1 // no artwork, nor the gap below it
 	}
-	return rows + nowPlayingChrome
+	return rows + nowPlayingChrome, false
+}
+
+// besideArtRows returns the rows of the artwork with the text next to it.
+func besideArtRows(width, height int) int {
+	return min((width-besideChrome-minBesideText)/2, maxArtRows, height-2)
 }
 
 func (n *NowPlayingPanel) SetNowPlaying(np models.NowPlaying) {
@@ -97,7 +106,7 @@ func (n *NowPlayingPanel) SetImage(id uint32) {
 func (n *NowPlayingPanel) artworkWidth() int {
 	rows := min((n.width-4)/2, maxArtRows, n.height-nowPlayingChrome)
 	if n.beside {
-		rows = min((n.width-besideChrome-minBesideText)/2, maxArtRows, n.height-2)
+		rows = besideArtRows(n.width, n.height)
 	}
 	if rows < minArtRows {
 		return 0

@@ -18,6 +18,10 @@ const (
 	sideLists    = 3
 	minQueueRows = 6
 
+	// shortBody is the height of the body below which the artwork is small with
+	// the text under it.
+	shortBody = 28
+
 	// minStripBody is the height of the body from which a terminal too narrow
 	// for that column gets a strip with both below the others: the lists and
 	// the visualizer still fit above it.
@@ -34,7 +38,8 @@ type Layout struct {
 	leftW, mainW, rightW int // rightW is 0 on narrow terminals
 
 	tracksH, visH            int
-	nowPlayingW, nowPlayingH int // 0 when it is not shown
+	nowPlayingW, nowPlayingH int  // 0 when it is not shown
+	nowPlayingBeside         bool // the text goes next to the artwork
 	queueW, queueH           int
 	sideH                    [sideLists]int
 }
@@ -48,6 +53,9 @@ func newLayout(width, height, activeSide, playlists int) Layout {
 	l.leftW = clamp(width*24/100, 22, 38)
 	if width >= wideWidth {
 		l.rightW = clamp(width*27/100, 28, 44)
+		if l.bodyH < shortBody {
+			l.rightW = clamp(width*27/100, 28, 48) // for the text next to the artwork
+		}
 	}
 	l.mainW = width - l.leftW - l.rightW
 
@@ -64,12 +72,13 @@ func newLayout(width, height, activeSide, playlists int) Layout {
 	switch {
 	case l.wide():
 		l.nowPlayingW, l.queueW = l.rightW, l.rightW
-		l.nowPlayingH = panels.NowPlayingHeight(l.rightW, l.bodyH, minQueueRows)
+		l.nowPlayingH, l.nowPlayingBeside = panels.NowPlayingHeight(l.rightW, l.bodyH, minQueueRows)
 		l.queueH = l.bodyH - l.nowPlayingH
 	case l.stripH > 0:
 		l.nowPlayingW = width * 55 / 100
 		l.queueW = width - l.nowPlayingW
 		l.nowPlayingH, l.queueH = l.stripH, l.stripH
+		l.nowPlayingBeside = true
 	default: // Up Next takes the place of the main column
 		l.queueW, l.queueH = l.mainW, l.bodyH
 	}

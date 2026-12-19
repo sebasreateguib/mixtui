@@ -29,6 +29,8 @@ const (
 	minVideoRows = 4
 	// maxVideoShare is the largest part of the main column the video takes.
 	maxVideoShare = 0.6
+	// minListWidth is the width kept for the results next to the video.
+	minListWidth = 36
 )
 
 // ytState is everything about YouTube. With it on, the main column shows the
@@ -525,29 +527,65 @@ func (a *App) playSelectedVideo() tea.Cmd {
 	return a.playVideo(slices.Clone(a.yt.shown), i)
 }
 
-// videoArea returns the size of the video panel and of the picture in it, in
+// videoSpace is the room of the video: its panel, and the picture in it.
+type videoSpace struct {
+	w, h       int  // the panel, h is 0 when there is none
+	cols, rows int  // the picture
+	beside     bool // the results go next to the panel, not below it
+}
+
+// videoSpace returns the size of the video panel and of the picture in it, in
 // cells. The picture keeps 16:9 for the cell size the terminal reports, and
 // has a frame of its own inside the panel's, with a column of room on its
 // sides.
-func (a App) videoArea() (panelH, cols, rows int) {
+func (a App) videoSpace() videoSpace {
 	l := a.layout
 	if a.fullVideo() && !a.yt.anim.active {
-		cols, rows = a.fullPicture()
-		return l.bodyH, cols, rows
+		cols, rows := a.fullPicture()
+		return videoSpace{w: a.width, h: l.bodyH, cols: cols, rows: rows}
 	}
 	if !a.yt.on || a.queueInMain() || l.tooSmall() {
-		return 0, 0, 0
+		return videoSpace{w: l.mainW}
 	}
 	const chrome = 2 + 2*panels.ScreenBorder // the panel's frame and the picture's
 	ratio := a.cellRatio
-	inner := l.mainW - chrome - 2 // a space on each side of the picture's frame
-	rows = int(math.Round(float64(inner) * 9 / 16 / ratio))
-	rows = min(rows, int(float64(l.colsH)*maxVideoShare)-chrome, l.colsH-chrome-minQueueRows)
-	if rows < minVideoRows {
-		return 0, 0, 0
+	// fit returns the rows of the picture in a panel of w columns and up to h
+	// rows, with a space on each side of its frame.
+	fit := func(w, h int) int {
+		return min(int(math.Round(float64(w-chrome-2)*9/16/ratio)), h-chrome)
 	}
-	cols = min(inner, int(math.Round(float64(rows)*16/9*ratio)))
-	return rows + chrome, cols, rows
+
+	s := videoSpace{w: l.mainW}
+	s.rows = fit(s.w, min(int(float64(l.colsH)*maxVideoShare), l.colsH-minQueueRows))
+	// In a wide window with little height the picture is larger at the side.
+	w := l.mainW - max(minListWidth, l.mainW*35/100)
+	if rows := fit(w, l.colsH); rows >= minVideoRows && rows*4 >= s.rows*5 {
+		s = videoSpace{w: w, rows: rows, beside: true}
+	}
+	if s.rows < minVideoRows {
+		return videoSpace{w: l.mainW}
+	}
+	s.h = s.rows + chrome
+	if s.beside {
+		s.h = l.colsH
+	}
+	s.cols = min(s.w-chrome-2, int(math.Round(float64(s.rows)*16/9*ratio)))
+	return s
+}
+
+// videoArea returns the height of the video panel and the size of the picture.
+func (a App) videoArea() (panelH, cols, rows int) {
+	s := a.videoSpace()
+	return s.h, s.cols, s.rows
+}
+
+// ytListSize returns the size of the results, which get what the video leaves.
+func (a App) ytListSize() (width, height int) {
+	s := a.videoSpace()
+	if s.beside {
+		return a.layout.mainW - s.w, a.layout.colsH
+	}
+	return a.layout.mainW, a.layout.colsH - s.h
 }
 
 // videoQuality returns the quality videos play at, and whether it is chosen
@@ -693,14 +731,15 @@ func (a App) videoTarget() (box, pic rect) {
 		cols, rows := a.fullPicture()
 		return rect{0, 0, a.width, l.bodyH}, rect{(a.width - cols) / 2, (l.bodyH - rows) / 2, cols, rows}
 	}
-	panelH, cols, rows := a.videoArea()
+	space := a.videoSpace()
+	panelW, panelH, cols, rows := space.w, space.h, space.cols, space.rows
 	if panelH == 0 {
 		return rect{l.leftW, 0, l.mainW, 0}, rect{l.leftW, 0, 0, 0}
 	}
 	screenW, screenH := cols+2*panels.ScreenBorder, rows+2*panels.ScreenBorder
-	x := l.leftW + 1 + (l.mainW-2-screenW)/2 + panels.ScreenBorder
+	x := l.leftW + 1 + (panelW-2-screenW)/2 + panels.ScreenBorder
 	y := 1 + (panelH-2-screenH)/2 + panels.ScreenBorder
-	return rect{l.leftW, 0, l.mainW, panelH}, rect{x, y, cols, rows}
+	return rect{l.leftW, 0, panelW, panelH}, rect{x, y, cols, rows}
 }
 
 // videoRect is where the box and the picture are drawn now. The picture
@@ -769,7 +808,8 @@ func (a *App) placeVideo() {
 }
 
 // videoPanel renders the video panel.
-func (a App) videoPanel(height, cols, rows int) []string {
+func (a App) videoPanel(space videoSpace) []string {
+	cols, rows := space.cols, space.rows
 	np := a.ytNowPlaying()
 	view := panels.VideoView{
 		Title:   np.Track.Name,
@@ -794,7 +834,7 @@ func (a App) videoPanel(height, cols, rows int) []string {
 	default:
 		view.ImageID, view.Cols, view.Rows = a.yt.video.ID(), cols, rows
 	}
-	return fitLines(view.Render(a.layout.mainW, height), a.layout.mainW, height)
+	return fitLines(view.Render(space.w, space.h), space.w, space.h)
 }
 
 func pauseMusic() tea.Cmd {
