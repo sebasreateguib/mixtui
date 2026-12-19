@@ -120,15 +120,35 @@ func (h *Help) View(screenW, screenH int) string {
 type ConfirmQuit struct{}
 
 func (ConfirmQuit) View(screenW int) string {
+	return confirm(screenW, "Quit", "Do you really want to quit?")
+}
+
+// ConfirmDeleteSet is the popup that asks whether to delete a set of the Super
+// DJ.
+type ConfirmDeleteSet struct {
+	Name  string
+	Saved bool // as a playlist, which stays
+}
+
+func (c ConfirmDeleteSet) View(screenW int) string {
+	note := "It cannot be undone."
+	if c.Saved {
+		note = "Its playlist in Music stays."
+	}
+	return confirm(screenW, "Delete set", "Delete "+c.Name+"?", note)
+}
+
+// confirm is a popup with a question, notes below it and a yes or no.
+func confirm(screenW int, title, question string, notes ...string) string {
 	width := max(40, min(52, screenW*60/100))
 	inner := width - 2
 	keys := theme.Active.Render("y") + theme.Dim.Render(" yes   ") +
 		theme.Active.Render("n") + theme.Dim.Render(" no")
-	frame := Frame{Title: "Quit", Focused: true}
-	return fill(frame.Render(width, 6, []string{
-		"",
-		Center(theme.Bold.Render("Do you really want to quit?"), inner),
-		"",
-		Center(keys, inner),
-	}), theme.PopupBg)
+	lines := []string{"", Center(theme.Bold.Render(ansi.Truncate(question, inner-4, "…?")), inner)}
+	for _, n := range notes {
+		lines = append(lines, Center(theme.Dim.Render(n), inner))
+	}
+	lines = append(lines, "", Center(keys, inner))
+	frame := Frame{Title: title, Focused: true}
+	return fill(frame.Render(width, len(lines)+2, lines), theme.PopupBg)
 }

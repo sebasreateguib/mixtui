@@ -109,6 +109,7 @@ const (
 	popupQuit
 	popupTheme
 	popupDJ
+	popupDeleteSet
 )
 
 const (
@@ -1063,6 +1064,8 @@ func (a App) render() string {
 		return panels.Overlay(strings.Join(lines, "\n"), panels.ConfirmQuit{}.View(a.width), a.width, a.height, 0.5)
 	case popupDJ:
 		return panels.Overlay(strings.Join(lines, "\n"), a.dj.picker.View(a.width), a.width, a.height, 0.45)
+	case popupDeleteSet:
+		return panels.Overlay(strings.Join(lines, "\n"), a.deleteSetPopup().View(a.width), a.width, a.height, 0.5)
 	case popupTheme:
 		return panels.Overlay(strings.Join(lines, "\n"), a.themes.View(), a.width, a.height, 0.5)
 	default:

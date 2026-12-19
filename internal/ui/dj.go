@@ -84,8 +84,9 @@ type djState struct {
 	pending *djRequest // waits for an AI to be chosen
 	moves   bool       // its frames are coming
 
-	picker panels.DJPicker
-	mixes  map[string][]origin // what the tracks of each mix are from
+	picker   panels.DJPicker
+	deleting *config.DJSet       // the one the popup asks about
+	mixes    map[string][]origin // what the tracks of each mix are from
 }
 
 type djMessage struct {
@@ -497,6 +498,7 @@ func (a *App) receiveDJAnswer(msg djAnswerMsg) tea.Cmd {
 	a.dj.sets = append([]*config.DJSet{set}, a.dj.sets...)
 	a.dj.sets = a.dj.sets[:min(len(a.dj.sets), maxDJSets)]
 	a.dj.sides[djSets].SetItems(setItems(a.dj.sets))
+	a.dj.sides[djSets].Select(set.ID)
 	a.noticeDJ("Your set is ready: " + set.Name)
 	return tea.Batch(save, a.saveDJSets())
 }
@@ -845,10 +847,60 @@ func (a *App) handleDJKey(key string) (cmd tea.Cmd, ok bool) {
 		a.setNotice("Reading the library…")
 		a.dj.list = djList{}
 		return fetchDJLibrary(0), true
+	case "x":
+		if a.focus != djSets {
+			return nil, false // it stops the video or the radio
+		}
+		if it := a.dj.sides[djSets].Selected(); it != nil {
+			if a.dj.deleting = a.djSet(it.Value); a.dj.deleting != nil {
+				a.popup = popupDeleteSet
+			}
+		}
+		return nil, true
 	case "c", "f", "o":
 		return nil, true // of the lists of tracks
 	}
 	return a.handleDJAction(key)
+}
+
+func (a App) deleteSetPopup() panels.ConfirmDeleteSet {
+	if a.dj.deleting == nil {
+		return panels.ConfirmDeleteSet{}
+	}
+	return panels.ConfirmDeleteSet{Name: a.dj.deleting.Name, Saved: a.dj.deleting.Saved != ""}
+}
+
+func (a *App) handleDeleteSetKey(key string) tea.Cmd {
+	set := a.dj.deleting
+	switch key {
+	case "y", "Y":
+		a.popup, a.dj.deleting = popupNone, nil
+		return a.deleteSet(set)
+	case "n", "N", "esc", "q":
+		a.popup, a.dj.deleting = popupNone, nil
+	}
+	return nil
+}
+
+// deleteSet forgets a set. If it is playing it goes on, and its playlist in
+// Music, if it has one, stays.
+func (a *App) deleteSet(set *config.DJSet) tea.Cmd {
+	if set == nil {
+		return nil
+	}
+	a.dj.sets = slices.DeleteFunc(slices.Clone(a.dj.sets), func(s *config.DJSet) bool { return s == set })
+	a.dj.sides[djSets].SetItems(setItems(a.dj.sets))
+	// Its card leaves the conversation, so that the keys do not act on it.
+	a.dj.messages = slices.Clone(a.dj.messages)
+	for i := range a.dj.messages {
+		if a.dj.messages[i].set == set {
+			a.dj.messages[i].set = nil
+		}
+	}
+	a.dj.scroll = 0
+	a.dj.revision++
+	a.setNotice("Deleted " + set.Name)
+	return a.saveDJSets()
 }
 
 // openDJSide asks for a vibe or for an artist, or shows a set made before.

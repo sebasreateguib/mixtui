@@ -63,6 +63,7 @@ var helpBindings = []panels.Binding{
 	{Key: "esc", Text: "Cancel / leave the box, to use the other keys"},
 	{Key: "/", Text: "Write again"},
 	{Key: "1 2 3", Text: "Vibes, past sets, your taste"},
+	{Key: "x", Text: "Delete the set (in Past sets)"},
 	{},
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
@@ -104,6 +105,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.handleThemeKey(key)
 	case popupDJ:
 		return a.handleDJPickerKey(key)
+	case popupDeleteSet:
+		return a.handleDeleteSetKey(key)
 	}
 	if a.djWriting() {
 		return a.handleDJWriting(msg)

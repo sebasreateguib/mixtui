@@ -176,7 +176,7 @@ func hintsFor(focus panel, src source, filtering, lyrics bool) []hint {
 		case focus < sideLists:
 			hints = []hint{{"Ask", "enter"}}
 			if focus == djSets {
-				hints = []hint{{"Open", "enter"}}
+				hints = []hint{{"Open", "enter"}, {"Delete", "x"}}
 			}
 		default:
 			hints = []hint{{"Play", "enter"}}

@@ -353,12 +353,57 @@ func TestPastSets(t *testing.T) {
 	wantOn(t, a, "✓ saved as playlist")
 }
 
+func TestDeleteASet(t *testing.T) {
+	a := asked(t, djOn(t, filledApp(t)), "algo uno", "First", 1, 2)
+	a = asked(t, a, "algo dos", "Second", 3, 4)
+	a = send(t, a, press("enter"), playing(mixTracks()[2], 3, false)) // Second plays
+	a = send(t, a, press("esc"), press("2"))
+	wantOn(t, a, "Delete: x")
+
+	b := send(t, a, press("x"))
+	wantOn(t, b, "Delete Second?", "cannot be undone")
+	for _, k := range []string{"n", "esc", "enter"} {
+		if c := send(t, b, press(k)); len(c.dj.sets) != 2 {
+			t.Fatalf("%s deleted it", k)
+		}
+	}
+	if b = send(t, a, press("1"), press("x")); b.popup != popupNone {
+		t.Fatal("x asks to delete out of the list")
+	}
+
+	m, cmd := send(t, a, press("x")).Update(press("y"))
+	a = m.(App)
+	runAll(cmd)
+	if got := config.LoadDJSets(); len(got) != 1 || got[0].Name != "First" {
+		t.Fatalf("saved sets: %+v", got)
+	}
+	if a.popup != popupNone || len(a.dj.sets) != 1 || a.lastSet().Name != "First" {
+		t.Fatal("it was not deleted")
+	}
+	if it := a.dj.sides[djSets].Selected(); it == nil || it.Label != "First" {
+		t.Fatalf("selected %+v", it)
+	}
+	// What plays goes on.
+	a = send(t, a, playing(mixTracks()[2], 199.5, false))
+	if cmd := a.advanceCmd(time.Now().Add(time.Second)); cmd == nil || a.expected.Name != "Song04" {
+		t.Fatalf("then comes %q", a.expected.Name)
+	}
+	wantOn(t, a, "First")
+
+	a = send(t, a, press("x"), press("y"), press("x"))
+	if len(a.dj.sets) != 0 || a.popup != popupNone || a.lastSet() != nil {
+		t.Fatal("the last one was not deleted")
+	}
+	wantOn(t, a, "No sets yet")
+}
+
 func TestDJFillsTheTerminal(t *testing.T) {
 	a := asked(t, djOn(t, filledApp(t)), strings.Repeat("a very long request ", 12), "A name that is rather long for a set 日本語", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 	asking := send(t, a, press("algo"), press("enter"))
 	asking = send(t, asking, djLibraryMsg{seq: asking.dj.seq, songs: djSongs()})
 	picking := send(t, a, tea.KeyMsg{Type: tea.KeyCtrlG})
-	for name, a := range map[string]App{"set": a, "asking": asking, "picking": picking} {
+	deleting := send(t, a, press("esc"), press("2"), press("x"))
+	for name, a := range map[string]App{"set": a, "asking": asking, "picking": picking, "deleting": deleting} {
 		for _, size := range [][2]int{{60, 16}, {61, 17}, {80, 24}, {99, 40}, {100, 30}, {140, 45}, {220, 70}} {
 			a = send(t, a, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			lines := strings.Split(a.View(), "\n")

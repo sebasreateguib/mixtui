@@ -284,6 +284,7 @@ Press `?` in the player to see them all.
 | `Esc` | Cancel the request, or leave the box so that the other keys work |
 | `/` | Write again |
 | `1` `2` `3` | Vibes / Past sets / Your taste (outside the box) |
+| `x` | Delete the selected set (in Past sets); it asks first |
 
 Only one thing plays at a time: starting a video or a station pauses Music, and playing a track from the library stops them.
 
