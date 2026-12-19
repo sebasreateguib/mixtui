@@ -180,6 +180,27 @@ func TestDJSmallTalk(t *testing.T) {
 	}
 }
 
+// What is known of the song that plays goes with a question about it.
+func TestDJKnowsWhatPlays(t *testing.T) {
+	songs := djSongs()
+	songs[9].Year, songs[9].Genre = 2026, "Pop"
+	a := send(t, djOn(t, playingMix(t)), djLibraryMsg{songs: songs})
+	if r := a.djPrompt(djRequest{asked: "x"}); r.Playing.Year != 2026 || r.Playing.Name != "Song10" {
+		t.Fatalf("playing %+v", r.Playing)
+	}
+	a = send(t, a, press("esta cancion de que anio es?"), press("enter"))
+	if !a.dj.asking.chat {
+		t.Fatal("the library goes with a question about a song")
+	}
+	a = send(t, a, press("esc"))
+	a.dj.ideas = []string{"Nocturna"} // not a word it knows
+	a = send(t, a, tea.KeyMsg{Type: tea.KeyTab}, press("enter"))
+	if a.dj.asking.chat {
+		t.Fatal("an idea of the DJ goes without the library")
+	}
+	a.stopAsking()
+}
+
 // The list stays as it was sent while the library has the same songs.
 func TestDJKeepsTheList(t *testing.T) {
 	a := djOn(t, filledApp(t))

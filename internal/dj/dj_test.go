@@ -51,12 +51,13 @@ func TestPrompt(t *testing.T) {
 			song("Never", "Y", 0),
 			{Track: models.Track{Name: "D", Artist: "X"}, Genre: "Rock"},
 		},
-		Turns: []Turn{{You: true, Text: "algo"}, {Text: "listo", Set: "Uno", Songs: []models.Track{{Name: "Never", Artist: "Y"}}}},
+		Turns:   []Turn{{You: true, Text: "algo"}, {Text: "listo", Set: "Uno", Songs: []Song{song("Never", "Y", 0)}}},
+		Playing: Song{Track: models.Track{Name: "SLEEP", Artist: "Z", Album: "S"}, Genre: "Pop", Year: 2026, Plays: 7},
 	}
 	p := r.system() + r.prompt()
 	for _, want := range []string{
 		"\nX: 1|A/B C|Rock|1999|4|2025-03|yes; 3|D\nY: 2|Never\n", "Listener: algo\nDJ: listo\n(a set called \"Uno\": Never - Y)",
-		"Friday, December 18, 21:30", "\nListener: más movido\n",
+		"Friday, December 18, 21:30", "): SLEEP - Z (album S, Pop, 2026, 7 plays)\n", "\nListener: más movido\n",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, p)
@@ -121,19 +122,24 @@ func TestShortlist(t *testing.T) {
 }
 
 func TestNeedsSongs(t *testing.T) {
+	library := []Song{song("Titanium", "David Guetta", 1), song("Código", "Rosalía", 1)}
 	for _, text := range []string{
-		"hola", "Hola!!", "¡Buenos días!", "hey, what's up?", "muchas gracias", "jaja genial", "¿cómo estás?", "¿quién eres?",
+		"hola", "Hola!!", "¡Buenos días!", "hey, what's up?", "muchas gracias", "gracias chat!", "jaja genial", "¿cómo estás?", "¿quién eres?",
 		"¿cuánto es 17 x 23?", "who are you?", "¿de qué año es Thunderstruck?", "👋",
+		"esta cancion de que anio es?", "de qué año es esta canción", "me das el codigo de una lista enlazada?",
+		"dame el código de un hash table en Go", "¿quién canta esta canción?", "what song is this?", "traduce good morning al francés",
+		"apaga mi laptop", "¿quién es David Guetta?", "cuéntame del artista", "write a linked list in python", "¿de qué trata el álbum?",
 	} {
-		if NeedsSongs(text) {
+		if NeedsSongs(text, library) {
 			t.Errorf("%q takes the library", text)
 		}
 	}
 	for _, text := range []string{
-		"sí", "ok", "dale", "más movido", "algo tranquilo", "¿me pones rock?", "¿qué me recomiendas?", "hola, pon salsa", "Radiohead",
-		"¿qué canciones tengo de Moby?", "¿puedes poner algo de jazz?", "surprise me", "can you play some jazz?", "only the 90s", "buenas canciones", "よろしく",
+		"sí", "ok", "dale", "más movido", "algo tranquilo", "¿me pones rock?", "¿qué me recomiendas?", "hola, pon salsa", "david guetta", "titanium", "rosalia",
+		"¿qué canciones tengo de Moby?", "¿puedes poner algo de jazz?", "surprise me", "can you play some jazz?", "only the 90s", "buenas canciones",
+		"quiero música para programar un hash table", "sin reguetón", "para correr", "quiero bailar", "una mezcla de JB y Posty", "¿más largo?",
 	} {
-		if !NeedsSongs(text) {
+		if !NeedsSongs(text, library) {
 			t.Errorf("%q goes without the library", text)
 		}
 	}

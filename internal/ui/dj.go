@@ -75,6 +75,7 @@ type djState struct {
 	revision int // grows with every change to the conversation
 
 	songs int             // in the library, 0 until it is known
+	known []dj.Song       // the library, as it was read last
 	list  djList          // the songs that were sent last
 	sets  []*config.DJSet // newest first, kept between runs
 
@@ -259,7 +260,7 @@ func fetchDJLibrary(seq int) tea.Cmd {
 // passes both to the AI.
 func (a *App) receiveDJLibrary(msg djLibraryMsg) tea.Cmd {
 	if msg.err == nil {
-		a.dj.songs = len(msg.songs)
+		a.dj.songs, a.dj.known = len(msg.songs), msg.songs
 		top := dj.TopArtists(msg.songs, maxDJTaste)
 		items := make([]panels.SideItem, len(top))
 		for i, t := range top {
@@ -319,7 +320,7 @@ func (a *App) djSongsFrom(library []dj.Song) []dj.Song {
 func (a *App) djPrompt(req djRequest) dj.Request {
 	r := dj.Request{Text: req.asked, Button: req.button, Locale: os.Getenv("LANG"), Now: time.Now()}
 	if a.isPlaying() {
-		r.Playing = a.nowPlaying.Track
+		r.Playing = a.librarySong(a.nowPlaying.Track)
 	}
 	last := a.lastSet()
 	// The last message is the request itself.
@@ -334,7 +335,9 @@ func (a *App) djPrompt(req djRequest) dj.Request {
 		if m.set != nil {
 			t.Set = m.set.Name
 			if m.set == last {
-				t.Songs = setTracks(m.set)
+				for _, track := range setTracks(m.set) {
+					t.Songs = append(t.Songs, a.librarySong(track))
+				}
 			}
 		}
 		if m.you && !m.button {
@@ -347,6 +350,24 @@ func (a *App) djPrompt(req djRequest) dj.Request {
 		r.Wrote = a.dj.sets[i].Request // in an earlier run
 	}
 	return r
+}
+
+// librarySong adds to a track what the library knows about it.
+func (a App) librarySong(t models.Track) dj.Song {
+	i := slices.IndexFunc(a.dj.known, func(s dj.Song) bool { return t.ID != "" && s.ID == t.ID })
+	if i < 0 {
+		i = slices.IndexFunc(a.dj.known, func(s dj.Song) bool { return s.Same(t) })
+	}
+	if i < 0 {
+		return dj.Song{Track: t}
+	}
+	return a.dj.known[i]
+}
+
+// djNeedsSongs reports whether the library goes with a request. The buttons and
+// the ideas of the DJ always ask for a set.
+func (a App) djNeedsSongs(req djRequest) bool {
+	return req.button || slices.Contains(a.dj.ideas, req.text) || dj.NeedsSongs(req.asked, a.dj.known)
 }
 
 // askDJ sends a request, or asks first which AI has to answer it.
@@ -367,7 +388,7 @@ func (a *App) askDJ(req djRequest) tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), djTimeout)
 	a.dj.seq++
 	a.dj.asking = &djAsking{
-		seq: a.dj.seq, ctx: ctx, request: req, chat: !req.button && !dj.NeedsSongs(req.asked),
+		seq: a.dj.seq, ctx: ctx, request: req, chat: !a.djNeedsSongs(req),
 		brain: brain, model: a.config.DJ.Model, cancel: cancel, since: time.Now(),
 	}
 	a.djSay(djMessage{you: true, text: req.text, asked: req.asked, button: req.button})
