@@ -8,16 +8,16 @@
 
 A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music. And with `d`, the **Super DJ** makes sets from your own library: you tell it what you are up to, and an AI chooses the songs.
 
-<p align="center">
-  <img src="assets/demo.gif" alt="mixtui playing Apple Music with lyrics, themes and visualizers, a YouTube video in the terminal, and the Super DJ making a set" width="960">
-</p>
-
 Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
 
 ![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat&logo=go)
 ![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey?style=flat&logo=apple)
 ![Terminals](https://img.shields.io/badge/Works%20in-Ghostty%20%7C%20Kitty-8A2BE2?style=flat)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=flat)
+
+<p align="center">
+  <img src="assets/demo.gif" alt="mixtui playing Apple Music with lyrics, themes and visualizers, a YouTube video in the terminal, and the Super DJ making a set" width="960">
+</p>
 
 ## Demos
 
