@@ -1,8 +1,8 @@
-# mixtui — a terminal player for Apple Music, YouTube and radio on macOS
-
 <p align="center">
   <img src="assets/logo.svg" alt="mixtui" width="560">
 </p>
+
+> **macOS only** — mixtui controls the Music app of the Mac, so it does not work on Linux or Windows.
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
 
@@ -135,7 +135,7 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 
 ## Requirements
 
-- **macOS** with the **Music** app (controlled through AppleScript)
+- **macOS** with the **Music** app (controlled through AppleScript). There is no version for Linux or Windows
 - **Go 1.24+** to build, and the Xcode Command Line Tools (`xcode-select --install`) for the media keys
 - A terminal with **true color** support. **Ghostty** and **Kitty** are tested and support everything; others (iTerm2, Warp, etc.) work without the photo artwork and the video
 - **cava 1.0+** for the visualizer — optional, needs macOS 14.2+
