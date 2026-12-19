@@ -48,7 +48,7 @@ func (a *App) toggleLyrics() tea.Cmd {
 	}
 	// Looked for again: the last try may have failed.
 	a.lyrics.checked, a.lyrics.key = false, ""
-	if !a.layout.wide() && a.focus != panelQueue {
+	if !a.layout.complete() && a.focus != panelQueue {
 		// Up Next, and so the lyrics, is only shown while it has the focus.
 		a.focus = panelQueue
 		a.relayout()
@@ -136,7 +136,7 @@ func (a *App) receiveLyrics(msg lyricsMsg) {
 
 // lyricsShown reports whether the lyrics are on screen, in place of Up Next.
 func (a App) lyricsShown() bool {
-	return a.lyrics.on && !a.layout.tooSmall() && (a.layout.wide() || a.queueInMain())
+	return a.lyrics.on && !a.layout.tooSmall() && (a.layout.complete() || a.queueInMain())
 }
 
 // lyricsSize is the size of the lyrics panel: that of Up Next.

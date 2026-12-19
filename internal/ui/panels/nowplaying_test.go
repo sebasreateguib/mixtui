@@ -23,7 +23,7 @@ func TestCompactCount(t *testing.T) {
 
 func TestNowPlayingShowsVideoStats(t *testing.T) {
 	n := NewNowPlayingPanel()
-	n.SetSize(40, 30)
+	n.SetSize(40, 30, false)
 	np := models.NowPlaying{
 		Track: models.Track{Name: "Story of My Life", Artist: "One Direction", Album: "YouTube", Format: "YouTube"},
 		Video: models.VideoStats{

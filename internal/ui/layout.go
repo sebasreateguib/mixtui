@@ -17,18 +17,26 @@ const (
 	bottomHeight = 1
 	sideLists    = 3
 	minQueueRows = 6
+
+	// minStripBody is the height of the body from which a terminal too narrow
+	// for that column gets a strip with both below the others: the lists and
+	// the visualizer still fit above it.
+	minStripBody               = 28
+	minStripRows, maxStripRows = 8, 16
 )
 
 // Layout is the size of every panel for a given terminal size.
 type Layout struct {
 	width, height int
 	bodyH         int
+	colsH, stripH int // the columns, and the strip below them if there is one
 
 	leftW, mainW, rightW int // rightW is 0 on narrow terminals
 
-	tracksH, visH       int
-	nowPlayingH, queueH int
-	sideH               [sideLists]int
+	tracksH, visH            int
+	nowPlayingW, nowPlayingH int // 0 when it is not shown
+	queueW, queueH           int
+	sideH                    [sideLists]int
 }
 
 // newLayout computes the layout. activeSide is the list on the left that gets
@@ -43,14 +51,29 @@ func newLayout(width, height, activeSide, playlists int) Layout {
 	}
 	l.mainW = width - l.leftW - l.rightW
 
-	if l.bodyH >= 20 {
-		l.visH = clamp(l.bodyH/3, 8, 16)
+	if !l.wide() && l.bodyH >= minStripBody {
+		l.stripH = clamp(l.bodyH*30/100, minStripRows, maxStripRows)
 	}
-	l.tracksH = l.bodyH - l.visH
+	l.colsH = l.bodyH - l.stripH
 
-	l.nowPlayingH = panels.NowPlayingHeight(l.rightW, l.bodyH, minQueueRows)
-	l.queueH = l.bodyH - l.nowPlayingH
-	l.sideH = sideHeights(l.bodyH, activeSide, playlists)
+	if l.colsH >= 20 {
+		l.visH = clamp(l.colsH/3, 8, 16)
+	}
+	l.tracksH = l.colsH - l.visH
+
+	switch {
+	case l.wide():
+		l.nowPlayingW, l.queueW = l.rightW, l.rightW
+		l.nowPlayingH = panels.NowPlayingHeight(l.rightW, l.bodyH, minQueueRows)
+		l.queueH = l.bodyH - l.nowPlayingH
+	case l.stripH > 0:
+		l.nowPlayingW = width * 55 / 100
+		l.queueW = width - l.nowPlayingW
+		l.nowPlayingH, l.queueH = l.stripH, l.stripH
+	default: // Up Next takes the place of the main column
+		l.queueW, l.queueH = l.mainW, l.bodyH
+	}
+	l.sideH = sideHeights(l.colsH, activeSide, playlists)
 	return l
 }
 
@@ -84,18 +107,17 @@ func sideHeights(height, active, playlists int) [sideLists]int {
 	return h
 }
 
+// wide reports whether Now Playing and Up Next have a column.
 func (l Layout) wide() bool { return l.rightW > 0 }
+
+// complete reports whether Now Playing and Up Next are on screen next to the
+// rest, in their column or in the strip.
+func (l Layout) complete() bool { return l.wide() || l.stripH > 0 }
 
 func (l Layout) tooSmall() bool { return l.width < minWidth || l.height < minHeight }
 
-// queueSize returns the size of the Up Next panel, which takes the place of the
-// main column on narrow terminals.
-func (l Layout) queueSize() (width, height int) {
-	if l.wide() {
-		return l.rightW, l.queueH
-	}
-	return l.mainW, l.bodyH
-}
+// queueSize returns the size of the Up Next panel.
+func (l Layout) queueSize() (width, height int) { return l.queueW, l.queueH }
 
 // joinColumns puts columns with the same number of lines side by side.
 func joinColumns(columns ...[]string) []string {

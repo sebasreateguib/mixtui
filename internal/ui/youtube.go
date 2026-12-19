@@ -542,7 +542,7 @@ func (a App) videoArea() (panelH, cols, rows int) {
 	ratio := a.cellRatio
 	inner := l.mainW - chrome - 2 // a space on each side of the picture's frame
 	rows = int(math.Round(float64(inner) * 9 / 16 / ratio))
-	rows = min(rows, int(float64(l.bodyH)*maxVideoShare)-chrome, l.bodyH-chrome-minQueueRows)
+	rows = min(rows, int(float64(l.colsH)*maxVideoShare)-chrome, l.colsH-chrome-minQueueRows)
 	if rows < minVideoRows {
 		return 0, 0, 0
 	}

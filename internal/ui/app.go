@@ -475,7 +475,7 @@ func (a App) visTarget() rect {
 	case l.visH > 0 && !a.queueInMain() && !a.dj.on:
 		return rect{l.leftW, l.tracksH, l.mainW, l.visH}
 	default:
-		return rect{l.leftW, l.bodyH, l.mainW, 0}
+		return rect{l.leftW, l.colsH, l.mainW, 0}
 	}
 }
 
@@ -517,7 +517,7 @@ func (a *App) resizeVisualizer() {
 
 // queueInMain reports whether Up Next replaces the tracks panel.
 func (a App) queueInMain() bool {
-	return !a.layout.wide() && a.focus == panelQueue
+	return !a.layout.complete() && a.focus == panelQueue
 }
 
 // relayout recomputes the size and state of every panel.
@@ -554,15 +554,15 @@ func (a *App) relayout() {
 		list.SetFocused(a.focus == panelTracks)
 	}
 	videoH, _, _ := a.videoArea()
-	a.yt.list.SetSize(a.layout.mainW, a.layout.bodyH-videoH)
+	a.yt.list.SetSize(a.layout.mainW, a.layout.colsH-videoH)
 	a.yt.list.SetFocused(a.focus == panelTracks)
 	a.placeVideo()
 	for _, q := range []*panels.QueuePanel{&a.queue, &a.yt.upNext, &a.radio.upNext} {
 		q.SetSize(a.layout.queueSize())
 		q.SetFocused(a.focus == panelQueue)
 	}
-	if a.layout.wide() {
-		a.nowPlayingPanel.SetSize(a.layout.rightW, a.layout.nowPlayingH)
+	if a.layout.complete() {
+		a.nowPlayingPanel.SetSize(a.layout.nowPlayingW, a.layout.nowPlayingH, a.layout.stripH > 0)
 	}
 }
 
@@ -1029,7 +1029,7 @@ func (a App) render() string {
 		box, pic := a.videoTarget()
 		lines = a.fade(a.videoBoxLines(box, pic))
 	default:
-		lines = joinColumns(a.columns()...)
+		lines = a.body()
 	}
 	if box, pic := a.videoRect(); a.yt.anim.active && box.w > 0 && box.h > 0 {
 		lines = panels.Place(lines, a.fade(a.videoBoxLines(box, pic)), box.x, box.y, a.width)
@@ -1085,8 +1085,22 @@ func (a App) fade(lines []string) []string {
 	return panels.Fade(lines)
 }
 
-// columns renders the body, from left to right.
-func (a App) columns() [][]string {
+// body renders the panels: the columns, and on narrow terminals that are tall
+// enough, Now Playing and Up Next in a strip below them.
+func (a App) body() []string {
+	left, main := a.fade(a.leftColumn()), a.fade(a.mainColumn())
+	switch {
+	case a.layout.wide():
+		return joinColumns(left, main, append(a.nowPlayingLines(), a.fade(a.queueLines())...))
+	case a.layout.complete():
+		return append(joinColumns(left, main), joinColumns(a.nowPlayingLines(), a.fade(a.queueLines()))...)
+	default:
+		return joinColumns(left, main)
+	}
+}
+
+// leftColumn renders the lists.
+func (a App) leftColumn() []string {
 	l := a.layout
 
 	var left []string
@@ -1105,46 +1119,45 @@ func (a App) columns() [][]string {
 			return fitLines(sides[i].View(), l.leftW, l.sideH[i])
 		})...)
 	}
+	return left
+}
 
-	queueW, queueH := l.queueSize()
-	queue := func() []string {
-		if a.lyrics.on {
-			return a.lyricsLines(queueW, queueH)
-		}
-		cache, panel := &a.cache.queue, &a.queue
-		switch {
-		case a.radioActive():
-			cache, panel = &a.cache.radioQueue, &a.radio.upNext
-		case a.ytActive():
-			cache, panel = &a.cache.ytQueue, &a.yt.upNext
-		}
-		return cache.get(listKey{queueW, queueH, panel.Revision()}, func() []string {
-			return fitLines(panel.View(), queueW, queueH)
-		})
+// queueLines renders Up Next, or the lyrics in its place.
+func (a App) queueLines() []string {
+	w, h := a.layout.queueSize()
+	if a.lyrics.on {
+		return a.lyricsLines(w, h)
 	}
+	cache, panel := &a.cache.queue, &a.queue
+	switch {
+	case a.radioActive():
+		cache, panel = &a.cache.radioQueue, &a.radio.upNext
+	case a.ytActive():
+		cache, panel = &a.cache.ytQueue, &a.yt.upNext
+	}
+	return cache.get(listKey{w, h, panel.Revision()}, func() []string {
+		return fitLines(panel.View(), w, h)
+	})
+}
+
+// mainColumn renders the tracks and the visualizer, or what is in their place.
+func (a App) mainColumn() []string {
+	l := a.layout
 	if a.queueInMain() {
-		return [][]string{a.fade(left), a.fade(queue())}
+		return a.queueLines()
 	}
 
 	if a.yt.on {
 		videoH, cols, rows := a.videoArea()
 		main := a.videoPanel(videoH, cols, rows)
-		listH := l.bodyH - videoH
+		listH := l.colsH - videoH
 		main = append(main, a.cache.ytList.get(listKey{l.mainW, listH, a.yt.list.Revision()}, func() []string {
 			return fitLines(a.yt.list.View(), l.mainW, listH)
 		})...)
-		if !l.wide() {
-			return [][]string{a.fade(left), a.fade(main)}
-		}
-		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+		return main
 	}
-
 	if a.dj.on {
-		main := slices.Clone(a.djLines())
-		if !l.wide() {
-			return [][]string{a.fade(left), a.fade(main)}
-		}
-		return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+		return a.djLines()
 	}
 
 	tracksCache, tracks := &a.cache.tracks, &a.tracks
@@ -1167,18 +1180,14 @@ func (a App) columns() [][]string {
 		)
 		main = append(main, strings.Split(vis, "\n")...)
 	}
-	if !l.wide() {
-		return [][]string{a.fade(left), a.fade(main)}
-	}
-
-	return [][]string{a.fade(left), a.fade(main), append(a.rightColumn(), a.fade(queue())...)}
+	return main
 }
 
-// rightColumn renders Now Playing, above Up Next on wide terminals.
-func (a App) rightColumn() []string {
+// nowPlayingLines renders Now Playing.
+func (a App) nowPlayingLines() []string {
 	l := a.layout
 	faded := a.faded()
 	return slices.Clone(a.cache.nowPlaying.get(a.nowPlayingPanel.ViewKey(a.tick, faded), func() []string {
-		return fitLines(a.nowPlayingPanel.View(a.tick, faded), l.rightW, l.nowPlayingH)
+		return fitLines(a.nowPlayingPanel.View(a.tick, faded), l.nowPlayingW, l.nowPlayingH)
 	}))
 }

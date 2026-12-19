@@ -154,7 +154,7 @@ func (a *App) moveRadioSet(now time.Time) {
 // radioSetVisible reports whether the radio is drawn, which needs the levels of
 // the sound.
 func (a App) radioSetVisible() bool {
-	return a.radioActive() && a.layout.wide() && !a.fullVisualizer() && !a.fullVideo() && !a.layout.tooSmall()
+	return a.radioActive() && a.layout.complete() && !a.fullVisualizer() && !a.fullVideo() && !a.layout.tooSmall()
 }
 
 // sounding reports whether what the visualizer follows is playing.

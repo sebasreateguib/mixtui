@@ -23,6 +23,11 @@ const (
 	// nowPlayingChrome is every row but the artwork: the frame, a gap, the gap
 	// below the artwork, title, artist, album, a gap and the format.
 	nowPlayingChrome = 9
+	// minBesideText is the width kept for the text next to the artwork, and
+	// besideChrome what is around both: the frame, a space on each side and two
+	// between them.
+	minBesideText = 14
+	besideChrome  = 6
 )
 
 // NowPlayingPanel shows the artwork and details of the current track.
@@ -37,6 +42,7 @@ type NowPlayingPanel struct {
 	artImageID  uint32 // image used by artRendered
 	width       int
 	height      int
+	beside      bool     // the text goes next to the artwork, not below it
 	radio       radioSet // in place of the artwork of a station
 }
 
@@ -69,10 +75,13 @@ func (n *NowPlayingPanel) SetNowPlaying(np models.NowPlaying) {
 	n.ensureArtwork()
 }
 
-func (n *NowPlayingPanel) SetSize(width, height int) {
-	if width != n.width || height != n.height {
+// SetSize sets the size of the panel. With beside, for one that is wider than
+// tall, the text goes next to the artwork.
+func (n *NowPlayingPanel) SetSize(width, height int, beside bool) {
+	if width != n.width || height != n.height || beside != n.beside {
 		n.width = width
 		n.height = height
+		n.beside = beside
 		n.ensureArtwork()
 	}
 }
@@ -87,10 +96,21 @@ func (n *NowPlayingPanel) SetImage(id uint32) {
 // artworkWidth returns the width of the artwork in cells, 0 if it does not fit.
 func (n *NowPlayingPanel) artworkWidth() int {
 	rows := min((n.width-4)/2, maxArtRows, n.height-nowPlayingChrome)
+	if n.beside {
+		rows = min((n.width-besideChrome-minBesideText)/2, maxArtRows, n.height-2)
+	}
 	if rows < minArtRows {
 		return 0
 	}
 	return rows * 2
+}
+
+// textWidth returns the width of the text.
+func (n *NowPlayingPanel) textWidth() int {
+	if n.beside && n.artWidth > 0 {
+		return max(1, n.width-besideChrome-n.artWidth)
+	}
+	return max(1, n.width-4)
 }
 
 func (n *NowPlayingPanel) ensureArtwork() {
@@ -125,7 +145,7 @@ func (n *NowPlayingPanel) ensureArtwork() {
 
 // title returns the only text that depends on the animation tick.
 func (n *NowPlayingPanel) title(tick int) string {
-	return marqueeText(n.nowPlaying.Track.Name, max(1, n.width-4), tick)
+	return marqueeText(n.nowPlaying.Track.Name, n.textWidth(), tick)
 }
 
 // NowPlayingKey identifies what NowPlayingPanel.View renders.
@@ -136,6 +156,7 @@ type NowPlayingKey struct {
 	artWidth      int
 	artImageID    uint32
 	width, height int
+	beside        bool
 	title         string
 	faded         bool
 	radio         radioLook
@@ -151,6 +172,7 @@ func (n *NowPlayingPanel) ViewKey(tick int, faded bool) NowPlayingKey {
 		artImageID: n.artImageID,
 		width:      n.width,
 		height:     n.height,
+		beside:     n.beside,
 		title:      n.title(tick),
 		faded:      faded,
 	}
@@ -188,6 +210,9 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 	case faded:
 		art = n.artBlurred
 	}
+	if n.beside {
+		return frame.Render(n.width, n.height, n.besideLines(art, tick, fade))
+	}
 	if art != "" {
 		for _, l := range strings.Split(art, "\n") {
 			lines = append(lines, Center(l, inner))
@@ -217,6 +242,53 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 		)...)
 	}
 	return frame.Render(n.width, n.height, lines)
+}
+
+// besideLines is the inside of the panel with the text next to the artwork, both
+// centered from top to bottom.
+func (n *NowPlayingPanel) besideLines(art string, tick int, fade func(...string) []string) []string {
+	track, width := n.nowPlaying.Track, n.textWidth()
+	text := []string{theme.Bold.Render(n.title(tick))}
+	add := func(style lipgloss.Style, s string) {
+		if s != "" {
+			text = append(text, style.Render(ansi.Truncate(s, width, "…")))
+		}
+	}
+	add(theme.Artist, track.Artist)
+	if normalizeFormat(track.Format) == "YouTube" {
+		subscribers, counts, uploaded := videoDetails(n.nowPlaying.Video)
+		add(theme.Dim, subscribers)
+		text = append(text, "")
+		for _, c := range strings.Split(counts, " · ") { // there is no room for both in a line
+			add(theme.Text, c)
+		}
+		add(theme.Dim, uploaded)
+	} else {
+		add(theme.Dim, track.Album)
+		text = append(text, "", renderFormatBadge(normalizeFormat(track.Format)))
+	}
+	text = fade(text...)
+
+	var picture []string
+	if art != "" {
+		picture = strings.Split(art, "\n")
+	}
+	rows := max(0, n.height-2)
+	lines := make([]string, rows)
+	for i := range lines {
+		lines[i] = " "
+		if len(picture) > 0 {
+			cells := strings.Repeat(" ", n.artWidth)
+			if p := i - (rows-len(picture))/2; p >= 0 && p < len(picture) {
+				cells = picture[p]
+			}
+			lines[i] += cells + "  "
+		}
+		if t := i - max(0, rows-len(text))/2; t >= 0 && t < len(text) {
+			lines[i] += text[t]
+		}
+	}
+	return lines
 }
 
 // videoDetails returns the three lines shown below the channel of a video, in

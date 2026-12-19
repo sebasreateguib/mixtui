@@ -936,7 +936,7 @@ func (a *App) openDJSide() tea.Cmd {
 
 // scrollDJ moves through the conversation.
 func (a *App) scrollDJ(key string) {
-	w, h := a.layout.mainW, a.layout.bodyH
+	w, h := a.layout.mainW, a.layout.colsH
 	limit := a.djChat().MaxScroll(w, h)
 	switch key {
 	case "up", "k":
@@ -1079,7 +1079,7 @@ func (a App) djLines() []string {
 	}
 
 	key := djKey{
-		l.mainW, l.bodyH, a.dj.revision, a.dj.scroll, a.dj.idea,
+		l.mainW, l.colsH, a.dj.revision, a.dj.scroll, a.dj.idea,
 		playing, 0, a.focus == panelTracks, a.djWriting(), a.dj.input.View(),
 	}
 	switch {
@@ -1091,6 +1091,6 @@ func (a App) djLines() []string {
 	return a.cache.dj.get(key, func() []string {
 		chat := a.djChat()
 		chat.Input = a.dj.input.View()
-		return fitLines(chat.Render(l.mainW, l.bodyH), l.mainW, l.bodyH)
+		return fitLines(chat.Render(l.mainW, l.colsH), l.mainW, l.colsH)
 	})
 }

@@ -33,7 +33,7 @@ func (a App) shownNowPlaying() models.NowPlaying {
 // Now Playing panel, which shows it, is not on screen in narrow windows nor in
 // full screen.
 func (a App) playerHasTrack() bool {
-	return !a.layout.wide() || a.fullVisualizer() && !a.visAnim.active || a.fullVideo() && !a.yt.anim.active
+	return !a.layout.complete() || a.fullVisualizer() && !a.visAnim.active || a.fullVideo() && !a.yt.anim.active
 }
 
 // playerBar locates the progress bar on the screen.

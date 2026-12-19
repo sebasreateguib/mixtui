@@ -154,7 +154,7 @@ func TestRadioSetFits(t *testing.T) {
 
 func TestNowPlayingShowsTheRadio(t *testing.T) {
 	n := NewNowPlayingPanel()
-	n.SetSize(40, 30)
+	n.SetSize(40, 30, false)
 	for state, want := range map[models.PlayerState]string{
 		models.StatePlaying: "ON AIR", models.StateLoading: "TUNING", models.StatePaused: "OFF AIR", models.StateStopped: "NO SIGNAL",
 	} {
