@@ -26,19 +26,19 @@ Tested and fully working in **Ghostty** and **Kitty**: both get every feature, i
 
 Browse the library, filter it, change the theme and the visualizer, and follow the lyrics.
 
-<!-- PASTE THE APPLE MUSIC LINK HERE (AppleMusictui.mp4) -->
+https://github.com/user-attachments/assets/abe3d490-c1c0-4dfd-9af7-9e8be7d7f6ce
 
 ### Super DJ
 
 Say what you want to hear, and an AI makes a set from your own library.
 
-<!-- PASTE THE SUPER DJ LINK HERE (SuperDJ.mp4) -->
+https://github.com/user-attachments/assets/344c72d8-2251-453b-94b7-b625d69f023e
 
 ### YouTube
 
 Music videos right in the terminal, in their panel or in full screen.
 
-<!-- PASTE THE YOUTUBE LINK HERE (YT.mp4) -->
+https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 
 ## Features
 
