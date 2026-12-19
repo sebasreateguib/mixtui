@@ -20,14 +20,25 @@ Tested and fully working in **Ghostty** and **Kitty**: both get every feature, i
 ![Terminals](https://img.shields.io/badge/Works%20in-Ghostty%20%7C%20Kitty-8A2BE2?style=flat)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=flat)
 
+## Demos
 
-**Apple Music**
+### Apple Music
 
-https://github.com/user-attachments/assets/faeb943b-071d-4074-ba7d-fe19c7c135f8
+Browse the library, filter it, change the theme and the visualizer, and follow the lyrics.
 
-**YouTube mode**
+<!-- PASTE THE APPLE MUSIC LINK HERE (AppleMusictui.mp4) -->
 
-https://github.com/user-attachments/assets/7939ed80-937f-4d88-8e31-2cebff690ac3
+### Super DJ
+
+Say what you want to hear, and an AI makes a set from your own library.
+
+<!-- PASTE THE SUPER DJ LINK HERE (SuperDJ.mp4) -->
+
+### YouTube
+
+Music videos right in the terminal, in their panel or in full screen.
+
+<!-- PASTE THE YOUTUBE LINK HERE (YT.mp4) -->
 
 ## Features
 
