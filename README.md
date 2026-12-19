@@ -170,6 +170,20 @@ Grant them to your terminal. cava reads the system output directly, with no virt
 
 ## Getting Started
 
+With [Homebrew](https://brew.sh), which also installs cava, yt-dlp and ffmpeg:
+
+```bash
+brew install sebasreateguib/tap/mixtui
+```
+
+Then open it from any folder:
+
+```bash
+mixtui
+```
+
+Or build it from the source:
+
 ```bash
 git clone https://github.com/sebasreateguib/mixtui.git
 cd mixtui
@@ -400,6 +414,8 @@ go test ./...
 
 - [ ] Queue editing (reorder / remove tracks)
 - [ ] Playlist creation / management
+- [ ] Support for [Cider](https://cider.sh), the Apple Music client
+- [ ] Support for [Navidrome](https://www.navidrome.org), to play the music of your own server
 
 <br/>
 
