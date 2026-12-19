@@ -1,13 +1,8 @@
 # mixtui — a terminal player for Apple Music, YouTube and radio on macOS
 
-```text
-              _      __        _             __                      _             __         __
-   ____ ___  (_)  __/ /___  __(_)           / /____  _________ ___  (_)___  ____ _/ /  ____  / /___ ___  _____  _____
-  / __ `__ \/ / |/_/ __/ / / / /  ______   / __/ _ \/ ___/ __ `__ \/ / __ \/ __ `/ /  / __ \/ / __ `/ / / / _ \/ ___/
- / / / / / / />  </ /_/ /_/ / /  /_____/  / /_/  __/ /  / / / / / / / / / / /_/ / /  / /_/ / / /_/ / /_/ /  __/ /
-/_/ /_/ /_/_/_/|_|\__/\__,_/_/            \__/\___/_/  /_/ /_/ /_/_/_/ /_/\__,_/_/  / .___/_/\__,_/\__, /\___/_/
-                                                                                   /_/            /____/
-```
+<p align="center">
+  <img src="assets/logo.svg" alt="mixtui" width="560">
+</p>
 
 > **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
 
