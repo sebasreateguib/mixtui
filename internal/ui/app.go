@@ -17,6 +17,7 @@ import (
 	"github.com/sebasreateguib/mixtui/internal/lyrics"
 	"github.com/sebasreateguib/mixtui/internal/mediakeys"
 	"github.com/sebasreateguib/mixtui/internal/models"
+	"github.com/sebasreateguib/mixtui/internal/motion"
 	"github.com/sebasreateguib/mixtui/internal/radio"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
@@ -199,6 +200,7 @@ type App struct {
 	radio  radioState
 	dj     djState
 	lyrics lyricsState
+	cover  coverState
 
 	music   musicState
 	opening tea.Cmd // what the mode it opens with needs
@@ -243,6 +245,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, favori
 		radio:           newRadioState(favorites),
 		dj:              newDJState(sets),
 		lyrics:          lyricsState{client: lyrics.NewClient()},
+		cover:           newCoverState(imagesSupported, frameFiles),
 	}
 	app.yt.estimates = youtube.ParseEstimates(cfg.VideoLoad)
 	app.context = trackContext{kind: kindLibrary}
@@ -268,6 +271,10 @@ func (a App) Close() {
 	a.stopAsking()
 	if a.yt.video != nil {
 		a.yt.video.Close()
+	}
+	if a.cover.video != nil {
+		a.cover.player.Stop()
+		a.cover.video.Close()
 	}
 	youtube.RemoveThumbnail(a.yt.thumbPath)
 	applescript.Close()
@@ -342,9 +349,10 @@ func (a *App) syncImage() tea.Cmd {
 	}
 
 	a.imagePath = path
-	a.nowPlayingPanel.SetImage(0)
-	artwork.Delete(a.imageID)
+	old := a.imageID
 	a.imageID = 0
+	a.setPanelImage()
+	artwork.Delete(old)
 
 	if path == "" {
 		return nil
@@ -366,7 +374,7 @@ func (a *App) showImage(msg imageMsg) {
 		return
 	}
 	a.imageID = msg.id
-	a.nowPlayingPanel.SetImage(msg.id)
+	a.setPanelImage()
 }
 
 func (a *App) toggleArtwork() tea.Cmd {
@@ -375,11 +383,22 @@ func (a *App) toggleArtwork() tea.Cmd {
 		return nil
 	}
 
-	a.config.PhotoArtwork = !a.config.PhotoArtwork
-	if a.config.PhotoArtwork {
+	// Pixelated, photo, animated. A photo is what an album without animated
+	// cover shows.
+	switch {
+	case !a.config.PhotoArtwork:
+		a.config.PhotoArtwork, a.config.AnimatedArtwork = true, false
 		a.setNotice("Artwork: photo")
-	} else {
-		a.setNotice("Artwork: pixelated")
+	case !a.config.AnimatedArtwork && motion.Check() == nil:
+		a.config.AnimatedArtwork = true
+		a.setNotice("Artwork: animated, for the albums that have it")
+	default:
+		if !a.config.AnimatedArtwork {
+			a.setNotice("Artwork: pixelated - " + motion.Check().Error())
+		} else {
+			a.setNotice("Artwork: pixelated")
+		}
+		a.config.PhotoArtwork, a.config.AnimatedArtwork = false, false
 	}
 
 	cmds := []tea.Cmd{a.syncImage()}
@@ -752,6 +771,7 @@ func (a App) Init() tea.Cmd {
 		a.waitYouTube(),
 		a.waitYTStage(),
 		a.waitRadio(),
+		a.waitCover(),
 		waitMediaKeys(),
 		waitMusic(),
 	)
@@ -846,6 +866,15 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case imageMsg:
 		a.showImage(msg)
+
+	case coverWantedMsg:
+		cmds = append(cmds, a.fetchCover(msg))
+
+	case coverFoundMsg:
+		a.receiveCover(msg)
+
+	case coverEventMsg:
+		cmds = append(cmds, a.receiveCoverEvent(msg))
 
 	case configSavedMsg:
 		if msg.err != nil {
@@ -950,7 +979,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	mediakeys.Take(a.takesMediaKeys(time.Now()))
 
 	// The track may have changed.
-	cmds = append(cmds, a.syncLyrics())
+	cmds = append(cmds, a.syncLyrics(), a.syncCover())
+	a.placeCover()
+	a.nowPlayingPanel.SetMode(a.artworkMode())
 	return a, tea.Batch(cmds...)
 }
 

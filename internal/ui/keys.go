@@ -68,7 +68,7 @@ var helpBindings = []panels.Binding{
 	{Text: "Other"},
 	{Key: "/", Text: "Search the library"},
 	{Key: "L", Text: "Lyrics in place of Up Next / back"},
-	{Key: "i", Text: "Artwork: pixelated / photo"},
+	{Key: "i", Text: "Artwork: pixelated / photo / animated"},
 	{Key: "v / V", Text: "Next visualizer style"},
 	{Key: "z", Text: "Visualizer full screen / back (also esc)"},
 	{Key: "t", Text: "Choose the theme"},
@@ -493,6 +493,7 @@ func (a *App) quit() tea.Cmd {
 	if a.yt.video != nil {
 		a.yt.video.Clear()
 	}
+	a.stopCover()
 	return tea.Quit
 }
 

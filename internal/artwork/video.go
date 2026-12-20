@@ -105,13 +105,17 @@ func (v *Video) Frame(pix []byte, w, h int) {
 }
 
 // Place sets where the video is: cols x rows cells, the size its Cells were
-// printed with. Frames are not sent while it is hidden.
+// printed with. Frames are not sent while it is hidden: the last one waits, and
+// goes when it shows up.
 func (v *Video) Place(cols, rows int, shown bool) {
 	v.mu.Lock()
 	changed := v.cols != cols || v.rows != rows
 	v.cols, v.rows, v.shown = cols, rows, shown
-	sent := v.sent
+	sent, waiting := v.sent, v.fresh && shown
 	v.mu.Unlock()
+	if waiting {
+		v.notify()
+	}
 	if changed && shown && sent {
 		Place(v.id, cols, rows)
 	}
@@ -155,13 +159,14 @@ func (v *Video) loop() {
 		}
 
 		v.mu.Lock()
-		fresh, w, h, cols, rows, shown, gen := v.fresh, v.w, v.h, v.cols, v.rows, v.shown, v.gen
+		w, h, cols, rows, gen := v.w, v.h, v.cols, v.rows, v.gen
+		fresh := v.fresh && v.shown && cols > 0 && rows > 0
 		if fresh {
 			v.next, v.work = v.work, v.next // Frame fills the other one now
 			v.fresh = false
 		}
 		v.mu.Unlock()
-		if !fresh || !shown || cols <= 0 || rows <= 0 {
+		if !fresh {
 			continue
 		}
 

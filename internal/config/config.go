@@ -13,6 +13,10 @@ type Config struct {
 	// PhotoArtwork shows the real album art instead of the pixelated one.
 	PhotoArtwork bool `json:"photo_artwork"`
 
+	// AnimatedArtwork shows the animated cover of the albums that have one, in
+	// place of the photo. It only counts with PhotoArtwork.
+	AnimatedArtwork bool `json:"animated_artwork,omitempty"`
+
 	// VisualizerStyle is the selected audio visualizer renderer.
 	VisualizerStyle string `json:"visualizer_style,omitempty"`
 

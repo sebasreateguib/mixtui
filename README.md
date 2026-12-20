@@ -62,6 +62,7 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 
 - **Now Playing** — cover, title, artist, album and an audio format badge
 - **Album art** — drawn with Unicode blocks in any terminal, or as the real cover in Ghostty and Kitty (press `i`; the choice is remembered)
+- **Animated covers** — press `i` once more and the albums that have an animated cover in Apple Music show it moving, in Ghostty and Kitty; the rest keep the photo, and the top of the panel says which one you are seeing. It stops while the song is paused. To find it, mixtui asks Apple's public pages for the song, the artist and the album, only in this mode. It is not an official feature of Apple, so it may stop working one day
 - **Visualizer** — driven by the real audio output through [cava](https://github.com/karlstav/cava), at 60 fps, in nine styles that take the colors of the theme (press `v`; the choice is remembered):
 
   | Style | Look |
@@ -149,7 +150,7 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 brew install cava
 ```
 
-- **yt-dlp** and **ffmpeg** for YouTube, and **ffmpeg** alone for the radio — optional
+- **yt-dlp** and **ffmpeg** for YouTube, and **ffmpeg** alone for the radio and the animated covers — optional
 
 ```bash
 brew install yt-dlp ffmpeg
@@ -260,7 +261,7 @@ Press `?` in the player to see them all.
 |-----|--------|
 | `/` | Search the library |
 | `L` | Switch Up Next / lyrics (`↑` `↓` scroll plain lyrics while focused) |
-| `i` | Album art: pixelated / photo (Ghostty and Kitty only) |
+| `i` | Album art: pixelated / photo / animated (the last two in Ghostty and Kitty only) |
 | `v` | Next visualizer style |
 | `z` / `Esc` | Visualizer full screen / back |
 | `t` | Choose the theme (`↑` `↓` preview, `Enter` keep, `Esc` cancel) |
@@ -346,6 +347,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 | `cava not found` in the visualizer | `brew install cava` |
 | `No audio captured` in the visualizer | Allow your terminal under *Screen & System Audio Recording*, then restart it |
 | `Photo artwork needs Ghostty or Kitty` | Photo mode needs one of those terminals, and not inside tmux or another multiplexer |
+| A cover does not move in animated mode | Not every album has an animated cover; the ones that do may take some seconds the first time |
 | `YouTube needs yt-dlp and ffmpeg` | `brew install yt-dlp ffmpeg` |
 | YouTube shows `Loading…` and then an error | Update yt-dlp: `brew upgrade yt-dlp` |
 | `The radio needs ffmpeg` | `brew install ffmpeg` |
@@ -373,6 +375,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── lyrics/              # Lyrics from LRCLIB, LRC parsing, title cleaning
     ├── mediakeys/           # Previous and next keys of the keyboard
     ├── models/              # Shared data types (Track, Playlist, NowPlaying, etc.)
+    ├── motion/              # Animated album covers: finding, keeping and playing them
     ├── musicwatch/          # Announcements of Music when it changes tracks
     ├── radio/               # Station directory (Radio Browser), streams and playback
     ├── tempfile/            # Temporary files, and cleanup of those a crash left
@@ -393,7 +396,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
         └── panels/          # Frame, lists, now playing, visualizer, popups
 ```
 
-Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`, and the sets of the Super DJ, in `dj_sets.json`.
+Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`, and the sets of the Super DJ, in `dj_sets.json`. The animated covers are kept in `~/Library/Caches/mixtui/covers`, up to 200 MB.
 
 Run the tests with:
 

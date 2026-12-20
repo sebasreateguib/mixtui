@@ -44,6 +44,7 @@ type NowPlayingPanel struct {
 	height      int
 	beside      bool     // the text goes next to the artwork, not below it
 	radio       radioSet // in place of the artwork of a station
+	mode        string   // how the artwork is shown, in the border
 }
 
 // blurKey is what artBlurred depends on.
@@ -102,6 +103,9 @@ func (n *NowPlayingPanel) SetImage(id uint32) {
 	n.ensureArtwork()
 }
 
+// SetMode sets what the border says about the artwork.
+func (n *NowPlayingPanel) SetMode(mode string) { n.mode = mode }
+
 // artworkWidth returns the width of the artwork in cells, 0 if it does not fit.
 func (n *NowPlayingPanel) artworkWidth() int {
 	rows := min((n.width-4)/2, maxArtRows, n.height-nowPlayingChrome)
@@ -112,6 +116,14 @@ func (n *NowPlayingPanel) artworkWidth() int {
 		return 0
 	}
 	return rows * 2
+}
+
+// ArtworkSize returns the size of the artwork in cells, 0 if it is not shown.
+func (n *NowPlayingPanel) ArtworkSize() (cols, rows int) {
+	if n.artWidth == 0 {
+		return 0, 0
+	}
+	return n.artWidth, artworkRows(n.artWidth)
 }
 
 // textWidth returns the width of the text.
@@ -166,7 +178,7 @@ type NowPlayingKey struct {
 	artImageID    uint32
 	width, height int
 	beside        bool
-	title         string
+	title, mode   string
 	faded         bool
 	radio         radioLook
 }
@@ -183,6 +195,7 @@ func (n *NowPlayingPanel) ViewKey(tick int, faded bool) NowPlayingKey {
 		height:     n.height,
 		beside:     n.beside,
 		title:      n.title(tick),
+		mode:       n.mode,
 		faded:      faded,
 	}
 	if n.nowPlaying.Live && n.artWidth > 0 {
@@ -203,6 +216,9 @@ func (n *NowPlayingPanel) View(tick int, faded bool) string {
 		return lines
 	}
 	track := n.nowPlaying.Track
+	if n.mode != "" && track.Name != "" && !n.nowPlaying.Live && n.artWidth > 0 {
+		frame.Info, frame.Footer = n.mode, "i next"
+	}
 
 	if track.Name == "" {
 		return frame.Render(n.width, n.height, fade(message("Nothing playing", inner, n.height-2)...))
