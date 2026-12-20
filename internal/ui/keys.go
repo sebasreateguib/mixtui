@@ -72,6 +72,7 @@ var helpBindings = []panels.Binding{
 	{Key: "v / V", Text: "Next visualizer style"},
 	{Key: "z", Text: "Visualizer full screen / back (also esc)"},
 	{Key: "t", Text: "Choose the theme"},
+	{Key: "m", Text: "Choose what mixtui opens with"},
 	{Key: "R", Text: "Refresh the library"},
 	{Key: "?", Text: "This help"},
 	{Key: "q", Text: "Quit (asks first)"},
@@ -107,6 +108,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.handleDJPickerKey(key)
 	case popupDeleteSet:
 		return a.handleDeleteSetKey(key)
+	case popupStart:
+		return a.handleStartKey(key)
 	}
 	if a.djWriting() {
 		return a.handleDJWriting(msg)
@@ -134,6 +137,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "t":
 		a.popup = popupTheme
 		a.themes.Open(a.config.Theme)
+		return nil
+	case "m":
+		a.openStartPicker()
 		return nil
 	case "/":
 		a.popup = popupSearch
@@ -253,6 +259,9 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if a.ytActive() {
 			return a.ytTogglePause()
 		}
+		if a.withoutMusic() {
+			return nil
+		}
 		return doPlayPause()
 	case "n":
 		return a.skip(1)
@@ -275,14 +284,26 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return a.changeVolume(-5)
 	case "s":
+		if a.withoutMusic() {
+			return nil
+		}
 		return a.toggleShuffle()
 	case "r":
+		if a.withoutMusic() {
+			return nil
+		}
 		return doToggleRepeat()
 	case "i":
 		return a.toggleArtwork()
 	case "R":
 		if a.radio.on {
 			return a.refreshRadioLists()
+		}
+		if a.yt.on && a.music != musicOpen {
+			return nil // it would open Music
+		}
+		if a.music != musicOpen {
+			return a.openMusic()
 		}
 		return a.refresh()
 	case "v", "V", "shift+v":

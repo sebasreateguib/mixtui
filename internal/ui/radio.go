@@ -218,6 +218,8 @@ func (a *App) toggleRadio() tea.Cmd {
 	if a.radio.on {
 		a.focus = panelTracks
 		cmd = a.loadRadio()
+	} else {
+		cmd = a.openMusic()
 	}
 	a.relayout()
 	return cmd

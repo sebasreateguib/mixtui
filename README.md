@@ -4,6 +4,8 @@
 
 > **macOS only** — mixtui controls the Music app of the Mac, so it does not work on Linux or Windows.
 
+> **No Apple Music? No problem** — YouTube and the radio work on their own. mixtui asks what to open with the first time, and does not open Music until you go to it.
+
 A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music. And with `d`, the **Super DJ** makes sets from your own library: you tell it what you are up to, and an AI chooses the songs.
 
 Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
@@ -131,13 +133,14 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 - **Lyrics** (not for the radio) — press `L` and the lyrics of the song take the place of Up Next; `L` again brings Up Next back. Synced lyrics follow the song, with the line being sung highlighted in the middle; plain ones scroll. They come from [LRCLIB](https://lrclib.net) (free, no account), and are looked for only while shown
 - **Seek with the mouse** (not for the radio) — click or drag the progress bar to restart or jump to any moment
 - **Volume control** — in steps of 5 %
+- **Opens with what you use** — Apple Music, YouTube or the radio: it asks the first time, and `m` changes it. Music is opened, hidden, only when you go to your library or to the Super DJ
 - **Adapts to the terminal** — from 60×16 cells up
 
 <br/>
 
 ## Requirements
 
-- **macOS** with the **Music** app (controlled through AppleScript). There is no version for Linux or Windows
+- **macOS**, whose **Music** app is controlled through AppleScript. There is no version for Linux or Windows. Apple Music mode and the Super DJ need songs in your library; YouTube and the radio do not
 - **Go 1.24+** to build, and the Xcode Command Line Tools (`xcode-select --install`) for the media keys
 - A terminal with **true color** support. **Ghostty** and **Kitty** are tested and support everything; others (iTerm2, Warp, etc.) work without the photo artwork and the video
 - **cava 1.0+** for the visualizer — optional, needs macOS 14.2+
@@ -158,11 +161,11 @@ The YouTube video is drawn with the Kitty graphics protocol, so it shows in **Gh
 
 ### Permissions
 
-macOS asks for the first two on first use; the third one is optional and you add it yourself. All can be changed in *System Settings → Privacy & Security*:
+macOS asks for the first two when they are needed; the third one is optional and you add it yourself. All can be changed in *System Settings → Privacy & Security*:
 
 | Permission | Where | Needed for |
 |------------|-------|------------|
-| Control Music | *Automation* | Everything |
+| Control Music | *Automation* | Apple Music mode and the Super DJ |
 | Record system audio | *Screen & System Audio Recording* | The visualizer |
 | Accessibility | *Accessibility* | The media keys (`F7` `F9`) following the list of the player |
 
@@ -261,6 +264,7 @@ Press `?` in the player to see them all.
 | `v` | Next visualizer style |
 | `z` / `Esc` | Visualizer full screen / back |
 | `t` | Choose the theme (`↑` `↓` preview, `Enter` keep, `Esc` cancel) |
+| `m` | Choose what mixtui opens with: Apple Music, YouTube or the radio |
 | `R` | Refresh the library |
 | `y` | Show YouTube / back to Apple Music |
 | `b` | Show the radio / back to Apple Music |
@@ -358,7 +362,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 ```
 .
 ├── main.go                  # Entry point
-├── splash.go                # Banner at startup, opens Music
+├── splash.go                # Banner while Music opens
 └── internal/
     ├── applescript/         # macOS AppleScript bridge (playback, library queries)
     ├── artwork/             # Real album art and video frames (Kitty graphics protocol)
@@ -376,6 +380,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     └── ui/                  # TUI layout and rendering
         ├── app.go           # Main Bubble Tea model (Update loop, View)
         ├── keys.go          # Keybindings
+        ├── start.go         # What it opens with, and opening Music when it is wanted
         ├── commands.go      # Calls to Music
         ├── playback.go      # Playback context, shuffle order and Up Next
         ├── seek.go          # Mouse: seeking and the wheel

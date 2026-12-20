@@ -2,85 +2,35 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sys/unix"
 
+	"github.com/sebasreateguib/mixtui/internal/applescript"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/ui/theme"
 )
 
-const (
-	// bannerLineDelay draws the banner line by line.
-	bannerLineDelay = 40 * time.Millisecond
+// bannerLineDelay draws the banner line by line.
+const bannerLineDelay = 40 * time.Millisecond
 
-	// musicTimeout is how long Music may take to open its library.
-	musicTimeout = 20 * time.Second
-)
-
-func musicRunning() bool {
-	return exec.Command("pgrep", "-x", "Music").Run() == nil
-}
-
-// ensureMusic opens Music if it is closed, showing the banner meanwhile.
-func ensureMusic() error {
-	if musicRunning() {
-		return nil
-	}
-
+// openMusic opens Music if it is closed, showing the banner meanwhile. Its
+// error is context.Canceled if the user gives up.
+func openMusic() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	// The alternate screen, so that what the terminal had comes back.
-	fmt.Print("\033[?1049h\033[?25l\033[2J")
-	defer fmt.Print("\033[?25h\033[?1049l")
-	printSplash("Starting Apple Music…")
-
-	// -g: without taking the focus; -j: hidden, so no window shows up.
-	if err := exec.CommandContext(ctx, "open", "-g", "-j", "-a", "Music").Run(); err != nil {
-		if ctx.Err() != nil {
-			return context.Canceled
-		}
-		return errors.New("could not open Apple Music")
+	if !applescript.Running() {
+		// The alternate screen, so that what the terminal had comes back.
+		fmt.Print("\033[?1049h\033[?25l\033[2J")
+		defer fmt.Print("\033[?25h\033[?1049l")
+		printSplash("Starting Apple Music…")
 	}
-	return waitForMusic(ctx)
-}
-
-// waitForMusic waits until Music has its library, because the player asks for
-// it only once, when it starts.
-func waitForMusic(ctx context.Context) error {
-	wait, cancel := context.WithTimeout(ctx, musicTimeout)
-	defer cancel()
-	for {
-		// Asking a closed Music would open it, with its window.
-		if musicRunning() && libraryReady(wait) {
-			return nil
-		}
-		select {
-		case <-wait.Done():
-			if ctx.Err() != nil {
-				return context.Canceled
-			}
-			if !musicRunning() {
-				return errors.New("Apple Music did not start")
-			}
-			return nil // slow, or waiting for a permission: the player can retry
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-}
-
-func libraryReady(ctx context.Context) bool {
-	out, err := exec.CommandContext(ctx, "osascript", "-e", `tell application "Music" to (count of playlists) > 0`).Output()
-	return err == nil && strings.TrimSpace(string(out)) == "true"
+	return applescript.Open(ctx)
 }
 
 // printSplash draws the banner and status in the middle of the screen, in the

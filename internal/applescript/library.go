@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +26,7 @@ function run() {
 
 // GetLibrary returns the songs of the library, with how much they are played.
 func GetLibrary() ([]dj.Song, error) {
-	out, err := exec.Command("osascript", "-l", "JavaScript", "-e", libraryScript).Output()
+	out, err := osascript("-l", "JavaScript", "-e", libraryScript)
 	if err != nil {
 		return nil, errors.New("Music did not answer")
 	}

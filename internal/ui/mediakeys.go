@@ -36,6 +36,8 @@ func (a *App) skip(delta int) tea.Cmd {
 		return a.radioStep(delta)
 	case a.ytActive():
 		return a.ytStep(delta)
+	case a.withoutMusic():
+		return nil
 	case delta > 0:
 		return a.nextCmd()
 	default:

@@ -230,11 +230,12 @@ func (a *App) toggleDJ() tea.Cmd {
 	a.yt.on, a.yt.full, a.radio.on = false, false, false
 	a.yt.anim = videoTransition{}
 	a.dj.on = !a.dj.on
+	music := a.openMusic() // also to go back to it
 	if !a.dj.on {
 		a.relayout()
-		return nil
+		return music
 	}
-	cmds := []tea.Cmd{a.focusPanel(panelTracks)}
+	cmds := []tea.Cmd{music, a.focusPanel(panelTracks)}
 	if a.dj.songs == 0 {
 		cmds = append(cmds, fetchDJLibrary(0))
 	}
@@ -252,6 +253,9 @@ func (a *App) writeToDJ() tea.Cmd {
 
 func fetchDJLibrary(seq int) tea.Cmd {
 	return func() tea.Msg {
+		if err := applescript.Open(context.Background()); err != nil {
+			return djLibraryMsg{seq, nil, err}
+		}
 		songs, err := applescript.GetLibrary()
 		return djLibraryMsg{seq, songs, err}
 	}
@@ -846,7 +850,7 @@ func (a *App) handleDJKey(key string) (cmd tea.Cmd, ok bool) {
 	case "R":
 		a.setNotice("Reading the library…")
 		a.dj.list = djList{}
-		return fetchDJLibrary(0), true
+		return tea.Batch(a.openMusic(), fetchDJLibrary(0)), true
 	case "x":
 		if a.focus != djSets {
 			return nil, false // it stops the video or the radio

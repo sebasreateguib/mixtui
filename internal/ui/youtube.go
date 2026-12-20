@@ -206,6 +206,9 @@ func (a *App) toggleYouTube() tea.Cmd {
 		a.focus = panelTracks
 	}
 	a.relayout()
+	if !a.yt.on {
+		return a.openMusic()
+	}
 	return nil
 }
 

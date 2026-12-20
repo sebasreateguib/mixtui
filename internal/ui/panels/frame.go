@@ -138,11 +138,16 @@ func Blank(width, height int) string {
 	return strings.TrimSuffix(strings.Repeat(row+"\n", height), "\n")
 }
 
-// message centers a dim text in an otherwise empty panel.
+// message centers a dim text, which may have several lines, in an otherwise
+// empty panel.
 func message(text string, width, rows int) []string {
 	lines := make([]string, max(0, rows))
-	if len(lines) > 0 {
-		lines[(len(lines)-1)/2] = Center(theme.Dim.Render(ansi.Truncate(text, max(0, width-2), "…")), width)
+	parts := strings.Split(text, "\n")
+	first := max(0, (len(lines)-len(parts))/2)
+	for i, p := range parts {
+		if first+i < len(lines) {
+			lines[first+i] = Center(theme.Dim.Render(ansi.Truncate(p, max(0, width-2), "…")), width)
+		}
 	}
 	return lines
 }

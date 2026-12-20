@@ -20,6 +20,9 @@ type volumeMsg struct {
 }
 
 func (a *App) changeVolume(delta int) tea.Cmd {
+	if a.withoutMusic() {
+		return nil
+	}
 	if a.nowPlaying.State == "" { // not known yet
 		return nil
 	}

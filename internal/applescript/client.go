@@ -3,7 +3,6 @@ package applescript
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,8 +18,7 @@ func escapeAppleScriptString(s string) string {
 
 // run executes an AppleScript string and returns the trimmed output.
 func run(script string) (string, error) {
-	cmd := exec.Command("osascript", "-e", script)
-	out, err := cmd.Output()
+	out, err := osascript("-e", script)
 	if err != nil {
 		return "", err
 	}
@@ -29,8 +27,8 @@ func run(script string) (string, error) {
 
 // runSilent executes an AppleScript and ignores output.
 func runSilent(script string) error {
-	cmd := exec.Command("osascript", "-e", script)
-	return cmd.Run()
+	_, err := osascript("-e", script)
+	return err
 }
 
 // --- Playback Controls ---
@@ -345,12 +343,12 @@ end tell`,
 // GetTracks.
 func GetCurrentContext() (contextType, contextValue string, err error) {
 	// Not run: it trims, and names can begin or end with spaces.
-	out, err := exec.Command("osascript", "-e", `
+	out, err := osascript("-e", `
 tell application "Music"
 	set p to current playlist
 	if class of p is library playlist then return "library|"
 	return "playlist|" & name of p
-end tell`).Output()
+end tell`)
 	if err != nil {
 		return "", "", err
 	}

@@ -29,18 +29,32 @@ func main() {
 	}
 
 	cfg := config.Load()
-	theme.Apply(theme.Find(cfg.Theme)) // for the splash
-	if err := ensureMusic(); err != nil {
-		if errors.Is(err, context.Canceled) {
+	theme.Apply(theme.Find(cfg.Theme)) // for the question and the splash
+	if !ui.IsStartMode(cfg.StartMode) {
+		mode, err := ui.AskStartMode()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error running mixtui: %v\n", err)
+			os.Exit(1)
+		}
+		if mode == "" {
+			return
+		}
+		cfg.StartMode = mode
+		_ = config.Save(cfg) // if it fails, it is asked again
+	}
+	var musicErr error
+	if cfg.StartMode == config.StartMusic {
+		if musicErr = openMusic(); errors.Is(musicErr, context.Canceled) {
 			os.Exit(130) // Ctrl+C
 		}
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
 	}
 
 	// Use alternate screen and mouse support (clicks and drags)
 	images := artwork.Supported()
 	app := ui.NewApp(0, 0, cfg, config.LoadHistory(), config.LoadFavorites(), config.LoadDJSets(), images, images && artwork.FilesSupported())
+	if musicErr != nil {
+		app.MusicFailed(musicErr)
+	}
 	p := tea.NewProgram(
 		app,
 		tea.WithAltScreen(),

@@ -110,6 +110,7 @@ const (
 	popupTheme
 	popupDJ
 	popupDeleteSet
+	popupStart
 )
 
 const (
@@ -142,6 +143,7 @@ type App struct {
 	search          panels.SearchPrompt
 	help            panels.Help
 	themes          panels.ThemePicker
+	start           panels.StartPicker
 	layout          Layout
 	cache           *viewCache
 
@@ -197,6 +199,9 @@ type App struct {
 	radio  radioState
 	dj     djState
 	lyrics lyricsState
+
+	music   musicState
+	opening tea.Cmd // what the mode it opens with needs
 }
 
 // NewApp creates the app. imagesSupported tells whether the terminal can show
@@ -223,6 +228,7 @@ func NewApp(width, height int, cfg config.Config, history config.History, favori
 		nowPlayingPanel: panels.NewNowPlayingPanel(),
 		search:          panels.NewSearchPrompt(),
 		help:            panels.NewHelp(helpBindings),
+		start:           panels.NewStartPicker(startOptions),
 		cache:           &viewCache{},
 		width:           width,
 		height:          height,
@@ -243,6 +249,14 @@ func NewApp(width, height int, cfg config.Config, history config.History, favori
 	app.tracks.SetLoading(kindLibrary, app.context.title())
 	app.setPlaylists(nil)
 	app.relayout()
+	switch cfg.StartMode {
+	case config.StartYouTube:
+		app.music = musicClosed
+		app.opening = app.toggleYouTube()
+	case config.StartRadio:
+		app.music = musicClosed
+		app.opening = app.toggleRadio()
+	}
 	return app
 }
 
@@ -687,12 +701,17 @@ func (a *App) receiveTracks(msg tracksMsg) tea.Cmd {
 	if msg.ctx != a.context || a.loaded {
 		return cmd
 	}
+	if msg.err != nil && a.music == musicOpening {
+		return cmd // asked again once it is open
+	}
 	empty := "No tracks"
 	switch {
 	case msg.err != nil:
 		empty = "Music did not answer - press R to retry"
 	case msg.ctx.kind == kindSearch:
 		empty = fmt.Sprintf("Nothing found for %q", msg.ctx.value)
+	case msg.ctx.kind == kindLibrary:
+		empty = "Your library is empty\n" + otherModes
 	}
 	a.loaded = true
 	a.tracks.SetTracks(msg.ctx.kind, msg.ctx.title(), msg.tracks, empty)
@@ -717,15 +736,17 @@ func (a *App) refresh() tea.Cmd {
 	}
 	a.loaded = false
 	a.tracks.SetLoading(a.context.kind, a.context.title())
-	fetch := fetchTracks(a.context)
-	if a.context.kind == kindSearch {
-		fetch = searchLibrary(a.context.value)
-	}
-	return tea.Batch(fetch, fetchPlaying, fetchPlaylists(), fetchUniqueStrings("artists"), fetchUniqueStrings("albums"))
+	return tea.Batch(a.fetchContext(), fetchPlaying, fetchPlaylists(), fetchUniqueStrings("artists"), fetchUniqueStrings("albums"))
 }
 
 func (a App) Init() tea.Cmd {
+	var music tea.Cmd
+	if a.music == musicOpen {
+		music = a.fetchMusic()
+	}
 	return tea.Batch(
+		a.opening,
+		music,
 		tickCmd(),
 		a.waitVisualizer(),
 		a.waitYouTube(),
@@ -733,12 +754,6 @@ func (a App) Init() tea.Cmd {
 		a.waitRadio(),
 		waitMediaKeys(),
 		waitMusic(),
-		fetchNowPlaying(),
-		fetchPlaylists(),
-		fetchUniqueStrings("artists"),
-		fetchUniqueStrings("albums"),
-		fetchTracks(a.context),
-		fetchQueue(a.queueSeq),
 	)
 }
 
@@ -813,6 +828,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case musicChangedMsg:
 		cmds = append(cmds, a.pollNow(), waitMusic())
+
+	case musicOpenedMsg:
+		cmds = append(cmds, a.receiveMusicOpened(msg))
 
 	case seekedMsg:
 		a.seek.pending--
@@ -1065,6 +1083,8 @@ func (a App) render() string {
 		return panels.Overlay(strings.Join(lines, "\n"), a.dj.picker.View(a.width), a.width, a.height, 0.45)
 	case popupDeleteSet:
 		return panels.Overlay(strings.Join(lines, "\n"), a.deleteSetPopup().View(a.width), a.width, a.height, 0.5)
+	case popupStart:
+		return panels.Overlay(strings.Join(lines, "\n"), a.start.View(), a.width, a.height, 0.45)
 	case popupTheme:
 		return panels.Overlay(strings.Join(lines, "\n"), a.themes.View(), a.width, a.height, 0.5)
 	default:

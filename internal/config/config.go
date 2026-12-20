@@ -16,6 +16,10 @@ type Config struct {
 	// VisualizerStyle is the selected audio visualizer renderer.
 	VisualizerStyle string `json:"visualizer_style,omitempty"`
 
+	// StartMode is what the player shows when it opens, one of the Start
+	// constants, or empty if it was never chosen.
+	StartMode string `json:"start_mode,omitempty"`
+
 	// Theme is the name of the color theme, or empty for the default one.
 	Theme string `json:"theme,omitempty"`
 
@@ -35,6 +39,13 @@ type Config struct {
 	// DJ is how the Super DJ works.
 	DJ DJ `json:"dj,omitzero"`
 }
+
+// Values of StartMode.
+const (
+	StartMusic   = "music"
+	StartYouTube = "youtube"
+	StartRadio   = "radio"
+)
 
 // Playing is a track of a list: Kind is "playlist", "artist", "album", "library"
 // or "set", and Value the name of the playlist, artist or album, or the ID of

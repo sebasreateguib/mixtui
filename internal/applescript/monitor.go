@@ -164,6 +164,9 @@ func (m *monitor) close() {
 // GetNowPlaying returns the full playback state.
 func GetNowPlaying() (models.NowPlaying, error) {
 	stopped := models.NowPlaying{State: models.StateStopped, RepeatMode: models.RepeatOff}
+	if !opened.Load() {
+		return stopped, ErrNotOpen
+	}
 	answer, err := playerMonitor.ask()
 	if err != nil {
 		return stopped, err
