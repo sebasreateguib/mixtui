@@ -27,6 +27,14 @@ Browse the library, filter it, change the theme and the visualizer, and follow t
 
 https://github.com/user-attachments/assets/abe3d490-c1c0-4dfd-9af7-9e8be7d7f6ce
 
+### Animated covers
+
+The albums that have an animated cover in Apple Music show it moving, in Ghostty and Kitty. Press `i` to go from pixelated to photo to animated.
+
+<p align="center">
+  <img src="assets/animated-covers.gif" alt="The Now Playing panel of mixtui with the covers of three albums moving" width="900">
+</p>
+
 ### Super DJ
 
 Say what you want to hear, and an AI makes a set from your own library.
