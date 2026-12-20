@@ -1,8 +1,8 @@
 class Mixtui < Formula
   desc "Terminal player for Apple Music, YouTube and internet radio"
   homepage "https://github.com/sebasreateguib/mixtui"
-  url "https://github.com/sebasreateguib/mixtui/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "73e16eee61deca2bfd36f14f87c55f502fc205c126ca6b0651783cf89c8e150b"
+  url "https://github.com/sebasreateguib/mixtui/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "dfcf6ca8b8603316dba5e0bf8e37dbd2a36e32ec47a5458201de4826831089eb"
   license "MIT"
 
   depends_on "go" => :build
