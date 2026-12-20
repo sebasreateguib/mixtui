@@ -4,8 +4,6 @@
 
 > **macOS only** — mixtui controls the Music app of the Mac, so it does not work on Linux or Windows.
 
-> **Work in Progress** — This project is actively under development. Features may be incomplete, unstable, or subject to change.
-
 A terminal player for macOS, built with Go, with three modes: **Apple Music**, to browse your library and control playback with real album art and a visualizer that follows the actual sound, **YouTube**, to search and watch videos right in the terminal, and **Radio**, to listen to stations from all over the world. Press `y` for YouTube and `b` for the radio; the same key goes back to Apple Music. And with `d`, the **Super DJ** makes sets from your own library: you tell it what you are up to, and an AI chooses the songs.
 
 Tested and fully working in **Ghostty** and **Kitty**: both get every feature, including the real album art and the YouTube video.
