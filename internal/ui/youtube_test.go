@@ -680,3 +680,12 @@ func TestRepeatVideo(t *testing.T) {
 		t.Fatal("still says that it is on repeat")
 	}
 }
+
+// Going through the channels before any search keeps the hint of the list.
+func TestEmptyYouTubeSaysHowToSearch(t *testing.T) {
+	a := send(t, filledApp(t), press("y"), press("2"), press("1"))
+	a.showResults()
+	if !strings.Contains(ansi.Strip(a.View()), "Press / to search YouTube") {
+		t.Fatal("the empty list says nothing")
+	}
+}

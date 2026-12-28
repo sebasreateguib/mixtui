@@ -126,7 +126,8 @@ func newYTState(images, frameFiles bool, history config.History) ytState {
 		resolved: youtube.NewCache(),
 		stages:   make(chan ytStageMsg, 16),
 	}
-	yt.list.SetTracks(kindYouTube, "", nil, "Press / to search YouTube")
+	yt.empty = "Press / to search YouTube"
+	yt.list.SetTracks(kindYouTube, "", nil, yt.empty)
 	if images {
 		yt.video = artwork.NewVideo(frameFiles)
 	}

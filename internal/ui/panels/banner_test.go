@@ -76,7 +76,7 @@ func visibleSongs(lines []string) []string {
 }
 
 func TestTrackListMakesRoomForTheBanner(t *testing.T) {
-	for _, kind := range []string{"playlist", "youtube"} {
+	for _, kind := range []string{"playlist", KindRadio} {
 		const width, height = 80, 30
 		tl := NewTrackList()
 		tl.SetSize(width, height)
@@ -131,6 +131,24 @@ func TestTrackListHidesTheBannerWithoutRoom(t *testing.T) {
 		}
 		if !strings.Contains(lines[2], "Song 001") {
 			t.Errorf("%v: tracks do not start right below the column titles: %q", size, lines[2])
+		}
+	}
+}
+
+// The videos have the whole panel, whatever its size, and also after a list
+// that had the banner.
+func TestVideosHaveNoBanner(t *testing.T) {
+	tl := NewTrackList()
+	tl.SetSize(80, 30)
+	for _, tracks := range [][]models.Track{nil, someTracks(100)} {
+		tl.SetTracks("playlist", "Mix", someTracks(100), "")
+		tl.SetTracks("youtube", "Mix", tracks, "Nothing")
+		lines := plainLines(tl.View())
+		if strings.Contains(strings.Join(lines, "\n"), "███") {
+			t.Errorf("banner shown over %d videos", len(tracks))
+		}
+		if tl.cur.rows != 27 || len(visibleSongs(lines)) != min(27, len(tracks)) {
+			t.Errorf("%d rows for %d videos, want 27", tl.cur.rows, len(tracks))
 		}
 	}
 }

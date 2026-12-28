@@ -123,11 +123,20 @@ func (t *TrackList) selectIndex(index int) bool {
 // setRows leaves out the frame, the banner, the column titles and the line of
 // the filter.
 func (t *TrackList) setRows() {
-	rows := t.height - 3 - bannerHeight(t.width, t.height)
+	rows := t.height - 3 - t.banner()
 	if t.Filtered() {
 		rows--
 	}
 	t.cur.setRows(rows)
+}
+
+// banner is the rows the banner takes. The videos go without it: the picture
+// already takes most of their column.
+func (t *TrackList) banner() int {
+	if t.kind == "youtube" {
+		return 0
+	}
+	return bannerHeight(t.width, t.height)
 }
 
 // SetCurrent marks the track that is playing.
@@ -224,7 +233,7 @@ func (t *TrackList) View() string {
 	}
 	var lines []string
 	rows := t.height - 2
-	if b := bannerHeight(t.width, t.height); b > 0 {
+	if b := t.banner(); b > 0 {
 		lines = append(lines, renderBanner(inner)...)
 		rows -= b
 	}
