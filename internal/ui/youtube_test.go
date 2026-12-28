@@ -641,3 +641,42 @@ func finishVideoAnim(t *testing.T, a App) App {
 	}
 	return a
 }
+
+// r, or a click on the repeat mode of the player bar, repeats the video.
+func TestRepeatVideo(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	a = send(t, a, ytSearchMsg{seq: a.yt.searchSeq, query: "lofi", videos: []youtube.Video{
+		{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200},
+	}}, press("enter"))
+	if a = send(t, a, press("r")); a.displayedNowPlaying().RepeatMode != models.RepeatOne || !strings.Contains(a.View(), "↺ one") {
+		t.Fatal("r does not repeat the video")
+	}
+	if !strings.Contains(ansi.Strip(a.View()), " · On repeat") {
+		t.Fatal("the state does not say that the video is on repeat")
+	}
+	button := func() (x, y int) {
+		y = a.layout.bodyH
+		before, _, ok := strings.Cut(ansi.Strip(strings.Split(a.View(), "\n")[y]), "↺")
+		if !ok {
+			t.Fatal("no repeat mode in the player bar")
+		}
+		return ansi.StringWidth(before), y
+	}
+	x, y := button()
+	a = send(t, a, mouse(x-3, y, tea.MouseActionPress), mouse(x, y+1, tea.MouseActionPress), mouse(x, y+1, tea.MouseActionRelease))
+	if !a.yt.player.Status().Loop {
+		t.Fatal("a click next to the button changed it")
+	}
+	for _, dx := range []int{0, 4} { // the icon and the end of its value
+		was := a.yt.player.Status().Loop
+		if a = send(t, a, mouse(x+dx, y, tea.MouseActionPress)); a.yt.player.Status().Loop == was {
+			t.Fatalf("a click %d cells into the button does nothing", dx)
+		}
+	}
+	if a = send(t, a, press("r")); a.yt.player.Status().Loop {
+		t.Fatal("r does not turn it off")
+	}
+	if strings.Contains(ansi.Strip(a.View()), "On repeat") {
+		t.Fatal("still says that it is on repeat")
+	}
+}

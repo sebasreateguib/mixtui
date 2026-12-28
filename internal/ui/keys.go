@@ -41,6 +41,7 @@ var helpBindings = []panels.Binding{
 	{Key: "o", Text: "Video quality: auto, 360p, 540p, 720p"},
 	{Key: "z", Text: "Video full screen / back (also esc)"},
 	{Key: "space n p + -", Text: "Act on the video while one is loaded"},
+	{Key: "r", Text: "Repeat the video / off (or click ↺)"},
 	{},
 	{Text: "Radio"},
 	{Key: "b", Text: "Show the radio / back to Apple Music"},
@@ -289,10 +290,7 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return a.toggleShuffle()
 	case "r":
-		if a.withoutMusic() {
-			return nil
-		}
-		return doToggleRepeat()
+		return a.toggleRepeat()
 	case "i":
 		return a.toggleArtwork()
 	case "R":
@@ -482,6 +480,17 @@ func (a *App) playQueued() tea.Cmd {
 	// Up Next shows Music's playlist. Music would go on with Autoplay after a
 	// track started by a script, so the app takes the playlist over.
 	return fetchCurrentContext(currentContextMsg{play: qt})
+}
+
+// toggleRepeat changes the repeat mode of what the player bar shows.
+func (a *App) toggleRepeat() tea.Cmd {
+	if a.ytActive() && !a.radioActive() {
+		return a.ytToggleLoop()
+	}
+	if a.withoutMusic() {
+		return nil
+	}
+	return doToggleRepeat()
 }
 
 func (a *App) quit() tea.Cmd {

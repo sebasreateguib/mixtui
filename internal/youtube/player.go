@@ -23,6 +23,10 @@ const (
 	// a URL refused for longer never works, and another one has to be asked for.
 	maxRetries = 5
 	retryDelay = time.Second
+
+	// maxTail is the longest a video that repeats waits for the end of its
+	// sound before it starts over.
+	maxTail = 2 * time.Second
 )
 
 // State is what the player is doing.
@@ -42,7 +46,8 @@ type Status struct {
 	Position float64 // seconds
 	Volume   int     // 0-100
 	Quality  Quality
-	Retries  int // times YouTube refused the stream, while Loading
+	Loop     bool // the video starts over when it ends
+	Retries  int  // times YouTube refused the stream, while Loading
 }
 
 // Active reports whether a video is loaded, playing or not.
@@ -83,6 +88,7 @@ type Player struct {
 	startedAt time.Time // when the process showed its first frame
 	volume    int
 	quality   Quality // of the frames of the next process
+	loop      bool
 	proc      *process
 	gen       int  // grows with every process, so that a late retry is ignored
 	retries   int  // of the current start
@@ -110,7 +116,7 @@ func (p *Player) Events() <-chan Event { return p.events }
 func (p *Player) Status() Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	st := Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume, Quality: p.quality}
+	st := Status{Video: p.video, State: p.state, Position: p.position(), Volume: p.volume, Quality: p.quality, Loop: p.loop}
 	if p.state == Loading && !p.known {
 		st.Retries = p.retries
 	}
@@ -198,6 +204,14 @@ func (p *Player) SetVolume(volume int) {
 	if p.proc != nil {
 		p.proc.setVolume(p.volume)
 	}
+}
+
+// SetLoop makes this video, and the ones played after it, start over when they
+// end, without an Ended event.
+func (p *Player) SetLoop(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loop = on
 }
 
 // SetQuality changes the size of the frames. A video that plays starts again
@@ -312,6 +326,13 @@ func (p *Player) read(proc *process) {
 	<-shown
 
 	err := proc.wait()
+	if err == nil && p.Status().Loop {
+		// The sound ends a little later: it must not go on over the start.
+		select {
+		case <-proc.heard:
+		case <-time.After(maxTail):
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.proc != proc { // killed on purpose
@@ -340,6 +361,13 @@ func (p *Player) read(proc *process) {
 		if !p.known {
 			p.retries = 0
 		}
+		if err := p.start(); err != nil {
+			p.send(Event{Kind: Failed, Err: err})
+		}
+		return
+	}
+	if err == nil && p.loop && !first && !p.video.Live {
+		p.offset = 0
 		if err := p.start(); err != nil {
 			p.send(Event{Kind: Failed, Err: err})
 		}
@@ -385,6 +413,7 @@ type process struct {
 	stdin   io.WriteCloser
 	stdout  io.ReadCloser
 	stderr  *audio.Tail
+	heard   chan struct{} // closed when the sound has been played, after wait
 	killed  atomic.Bool
 	quality Quality
 }
@@ -442,7 +471,7 @@ func startProcess(s Stream, from float64, volume int, q Quality, live bool) (*pr
 		return fail(err)
 	}
 	go audio.Pump(soundR, sinkIn)
-	return &process{cmd: cmd, sink: sink, stdin: stdin, stdout: stdout, stderr: stderr, quality: q}, nil
+	return &process{cmd: cmd, sink: sink, stdin: stdin, stdout: stdout, stderr: stderr, heard: make(chan struct{}), quality: q}, nil
 }
 
 // ffmpegArgs reads the streams at their real speed, so that the frames arrive
@@ -512,7 +541,10 @@ func (pr *process) kill() {
 // of the sound is left to play what it has, and waited for apart.
 func (pr *process) wait() error {
 	_ = pr.stdin.Close()
-	go func() { _ = pr.sink.Wait() }()
+	go func() {
+		_ = pr.sink.Wait()
+		close(pr.heard)
+	}()
 	err := pr.cmd.Wait()
 	if err == nil || pr.killed.Load() {
 		return nil

@@ -107,6 +107,7 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 **Playback and info**
 
 - **Same controls** — pause, next/previous, volume and the progress bar act on the video while one is loaded
+- **Repeat** — press `r`, or click `↺` in the player bar, and the video starts over when it ends; the bar says `On repeat` meanwhile
 - **Most replayed parts** — the progress bar shows the video's heatmap, where it has one
 - **Now Playing** — the thumbnail, cropped square like an album cover, with the channel, subscribers, views, likes and upload date
 - **Quick to start again** — the streams of the latest videos are kept while they work, so playing one again starts at once
@@ -291,6 +292,7 @@ Press `?` in the player to see them all.
 | `1` `2` `3` | Searches / Channels / History |
 | `f` | Filter the searches (in Searches) |
 | `Space` `n` `p` `+` `-` | Pause, next / previous, volume, while a video is loaded |
+| `r` | Repeat the video / off (or click `↺` in the player bar) |
 | `o` | Video quality: auto / 360p / 540p / 720p / 1080p |
 | `z` / `Esc` | Video full screen / back |
 | `x` | Stop the video |

@@ -184,6 +184,9 @@ func (a App) ytNowPlaying() models.NowPlaying {
 		RepeatMode: models.RepeatOff,
 		Video:      v.Stats,
 	}
+	if st.Loop {
+		np.RepeatMode = models.RepeatOne
+	}
 	if v.ID != "" && v.ID == a.yt.thumbFor {
 		np.ArtworkPath = a.yt.thumbPath
 	}
@@ -433,10 +436,14 @@ func (a *App) receiveYTEvent(e youtube.Event) tea.Cmd {
 	var cmd tea.Cmd
 	switch e.Kind {
 	case youtube.Started:
-		a.yt.starting, a.yt.pictured = "", true
+		a.yt.starting, a.yt.renewed, a.yt.pictured = "", false, true
 	case youtube.Failed:
 		if id := a.yt.starting; id != "" && a.yt.index < len(a.yt.queue) && a.yt.queue[a.yt.index].ID == id &&
 			(a.yt.fromCache || e.Refused && !a.yt.renewed) {
+			return tea.Batch(a.renewVideo(), a.waitYouTube())
+		}
+		// One that repeats may go on for longer than its URLs work.
+		if e.Refused && a.yt.pictured && a.yt.status.Loop && a.yt.index < len(a.yt.queue) {
 			return tea.Batch(a.renewVideo(), a.waitYouTube())
 		}
 		// Its URLs do not have to be tried the next time.
@@ -524,6 +531,19 @@ func (a *App) ytStep(delta int) tea.Cmd {
 
 func (a *App) ytChangeVolume(delta int) tea.Cmd {
 	a.yt.player.SetVolume(clamp(a.yt.status.Volume+delta, 0, 100))
+	return a.refreshYouTube()
+}
+
+// ytToggleLoop repeats the video, or goes on with the rest of the list. It
+// stays for the next videos.
+func (a *App) ytToggleLoop() tea.Cmd {
+	on := !a.yt.status.Loop
+	a.yt.player.SetLoop(on)
+	if on {
+		a.setNotice("Repeating this video")
+	} else {
+		a.setNotice("Repeat off")
+	}
 	return a.refreshYouTube()
 }
 

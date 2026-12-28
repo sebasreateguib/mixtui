@@ -75,6 +75,11 @@ func renderPlayer(np models.NowPlaying, width int, withTrack bool, quality strin
 	case models.StateLoading:
 		title = "◌ Loading"
 	}
+	// Next to the state, where it is seen: for a video there is nothing else to
+	// tell that it will not go on to the next one.
+	if np.Track.Format == "YouTube" && np.RepeatMode == models.RepeatOne {
+		title += " · On repeat"
+	}
 	if quality != "" {
 		title += " · " + quality
 	}
@@ -217,7 +222,7 @@ func hintsFor(focus panel, src source, filtering, lyrics bool) []hint {
 		default:
 			hints = append(hints, hint{"Play", "enter"})
 		}
-		hints = append(hints, hint{"Search YouTube", "/"}, hint{"Pause", "space"}, hint{"Stop video", "x"})
+		hints = append(hints, hint{"Search YouTube", "/"}, hint{"Pause", "space"}, hint{"Repeat", "r"}, hint{"Stop video", "x"})
 		if !lyrics {
 			hints = append(hints, hint{"Lyrics", "L"})
 		}

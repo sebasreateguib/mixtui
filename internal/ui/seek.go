@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sebasreateguib/mixtui/internal/models"
 )
@@ -43,6 +45,23 @@ func (a App) playerBar() (x, y, width int) {
 	return 1 + line.barX, a.layout.bodyH + 1, line.barW
 }
 
+// onRepeat reports whether a cell of the screen is on the repeat mode of the
+// player bar, which works as a button.
+func (a App) onRepeat(x, y int) bool {
+	if y != a.layout.bodyH {
+		return false
+	}
+	np := a.shownNowPlaying()
+	top, _, _ := strings.Cut(renderPlayer(np, a.width, a.playerHasTrack(), a.fullVideoQuality()), "\n")
+	before, after, shown := strings.Cut(ansi.Strip(top), "↺ ")
+	if !shown { // no room for it
+		return false
+	}
+	value, _, _ := strings.Cut(after, " ")
+	from := ansi.StringWidth(before)
+	return x >= from-1 && x <= from+2+ansi.StringWidth(value)
+}
+
 // seekTo aims at the position under column x.
 func (a *App) seekTo(x int) {
 	barX, _, width := a.playerBar()
@@ -64,6 +83,10 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	switch msg.Action {
 	case tea.MouseActionPress:
 		a.seek.dragging = false
+		if msg.Button == tea.MouseButtonLeft && a.popup == popupNone && !a.layout.tooSmall() &&
+			!a.radioActive() && a.onRepeat(msg.X, msg.Y) {
+			return a.toggleRepeat()
+		}
 		np := a.displayedNowPlaying()
 		if msg.Button != tea.MouseButtonLeft || a.popup != popupNone || a.layout.tooSmall() ||
 			np.State == models.StateStopped || np.Track.Duration <= 0 {

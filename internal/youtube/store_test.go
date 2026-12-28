@@ -348,3 +348,50 @@ func TestFFmpegReadsFromTheStore(t *testing.T) {
 		t.Fatalf("%d bytes, %v: %s", len(frames), err, stderr.String())
 	}
 }
+
+// A video that repeats starts over at its end, and goes on to Ended once it
+// does not.
+func TestLoop(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "v.mp4")
+	if out, err := exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=1",
+		"-f", "lavfi", "-i", "sine=duration=1", "-c:v", "mpeg4", "-c:a", "aac", "-movflags", "+faststart", file).CombinedOutput(); err != nil {
+		t.Skipf("no test video: %v %s", err, out)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An ffmpeg that does not use the output device.
+	script := "#!/bin/bash\nexec '" + ffmpeg + "' \"${@/#audiotoolbox/null}\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	y := newFakeYouTube(t, map[string][]byte{"sd": data})
+	defer y.Close()
+
+	p := NewPlayer(func([]byte, int, int) {})
+	defer p.Stop()
+	p.UseStore(testStore(t, 100<<20))
+	p.SetLoop(true)
+	if err := p.Play(Video{ID: testID, Duration: 1}, Stream{Video: y.url("sd")}, 0, 360); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		waitStarted(t, p)
+	}
+	p.SetLoop(false)
+	select {
+	case e := <-p.Events():
+		if e.Kind != Ended {
+			t.Fatalf("event %+v, want Ended", e)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("it does not end")
+	}
+}
