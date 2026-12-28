@@ -62,6 +62,8 @@ type ytState struct {
 	pending    *youtube.Video    // being resolved, before the player has it
 	resolveSeq int
 	resolved   *youtube.Cache // streams of the latest videos, while they work
+	store      *youtube.Store // the latest videos, on disk; nil to save none
+	renewing   string         // video whose stream is asked for while it plays
 	starting   string         // video the player has, until its first frame
 	fromCache  bool           // it was started from resolved
 	renewed    bool           // its stream was refused, and asked for again
@@ -97,6 +99,13 @@ type ytResolvedMsg struct {
 	err    error
 }
 
+// ytRenewedMsg is a new stream for a video that plays from the disk.
+type ytRenewedMsg struct {
+	id     string
+	stream youtube.Stream
+	err    error
+}
+
 type ytEventMsg youtube.Event
 
 type ytThumbMsg struct {
@@ -127,6 +136,21 @@ func newYTState(images, frameFiles bool, history config.History) ytState {
 		}
 	})
 	return yt
+}
+
+// KeepVideos saves the videos played lately on disk, within the limit of the
+// preferences. If they cannot be saved, they play from YouTube.
+func (a *App) KeepVideos() {
+	mb := youtube.DefaultStoreMB
+	if a.config.VideoCacheMB != nil {
+		mb = max(0, *a.config.VideoCacheMB)
+	}
+	store, err := youtube.OpenStore(int64(mb) << 20)
+	if err != nil {
+		return
+	}
+	a.yt.store = store
+	a.yt.player.UseStore(store)
 }
 
 func (a App) waitYouTube() tea.Cmd {
@@ -270,7 +294,7 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	a.yt.starting, a.yt.renewed = "", false
 	a.yt.resolveSeq++
 	stage := youtube.StageStart
-	if _, ok := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); ok {
+	if _, ok := a.keptVideo(v); ok {
 		stage = youtube.StageReopen
 	}
 	a.yt.load = youtube.NewLoad(a.yt.estimates, stage, time.Now())
@@ -283,15 +307,26 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	return tea.Batch(resolve, thumb, refresh, stopRadio)
 }
 
-// resolveVideo gets the stream of a video: from the cache when it still works
-// for the whole video, from YouTube otherwise, which takes a few seconds.
-func (a *App) resolveVideo(v youtube.Video, seq int) tea.Cmd {
+// keptVideo returns the stream of a video that can play without asking YouTube
+// for it: its URLs still work, or it is on the disk.
+func (a *App) keptVideo(v youtube.Video) (youtube.Resolved, bool) {
 	if r, ok := a.yt.resolved.Get(v.ID, v.Duration, time.Now()); ok {
+		return r, true
+	}
+	q, _ := a.videoQuality()
+	return a.yt.store.Kept(v.ID, q)
+}
+
+// resolveVideo gets the stream of a video: a kept one, or from YouTube, which
+// takes a few seconds. When YouTube does not answer, a video that is on the
+// disk at a lower quality plays at that one.
+func (a *App) resolveVideo(v youtube.Video, seq int) tea.Cmd {
+	if r, ok := a.keptVideo(v); ok {
 		return func() tea.Msg {
 			return ytResolvedMsg{seq: seq, video: v, stream: r.Stream, stats: r.Stats, cached: true}
 		}
 	}
-	stages := a.yt.stages
+	stages, store := a.yt.stages, a.yt.store
 	onStage := func(s youtube.Stage) {
 		select {
 		case stages <- ytStageMsg{seq, s}:
@@ -302,6 +337,12 @@ func (a *App) resolveVideo(v youtube.Video, seq int) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
 		defer cancel()
 		stream, stats, err := youtube.Resolve(ctx, v.ID, onStage)
+		if err != nil {
+			if r, ok := store.Kept(v.ID, youtube.HD); ok {
+				r.Stream.FullHD = ""
+				return ytResolvedMsg{seq: seq, video: v, stream: r.Stream, stats: r.Stats, cached: true}
+			}
+		}
 		return ytResolvedMsg{seq: seq, video: v, stream: stream, stats: stats, err: err}
 	}
 }
@@ -375,6 +416,7 @@ func (a *App) receiveYTResolved(msg ytResolvedMsg) tea.Cmd {
 func (a *App) renewVideo() tea.Cmd {
 	v := a.yt.queue[a.yt.index]
 	a.yt.resolved.Drop(v.ID)
+	a.yt.store.Forget(v.ID)
 	a.yt.pending = &v
 	a.yt.starting, a.yt.renewed = "", true
 	a.yt.resolveSeq++
@@ -622,13 +664,58 @@ func (a *App) cycleVideoQuality() tea.Cmd {
 	}
 	a.config.VideoQuality = next
 	q, auto := a.videoQuality()
-	a.yt.player.SetQuality(q)
+	renew := a.setVideoQuality(q)
 	notice := "Video quality: " + qualityLabel(q, auto)
-	if st := a.yt.player.Status(); st.Active() && st.Quality < q {
+	if renew != nil || a.yt.renewing != "" {
+		notice += ", asking YouTube for it"
+	} else if st := a.yt.player.Status(); st.Active() && st.Quality < q {
 		notice += ", this video has up to " + st.Quality.String()
 	}
 	a.setNotice(notice)
-	return a.saveConfig()
+	return tea.Batch(renew, a.saveConfig())
+}
+
+// setVideoQuality changes the quality of the video that plays. One that plays
+// from the disk may need a stream that has expired: it goes on as it is while
+// YouTube is asked for another (see receiveYTRenewed).
+func (a *App) setVideoQuality(q youtube.Quality) tea.Cmd {
+	if !a.yt.player.Expired(q) {
+		a.yt.renewing = ""
+		a.yt.player.SetQuality(q)
+		return nil
+	}
+	id := a.yt.player.Status().Video.ID
+	if a.yt.renewing == id {
+		return nil // already asked for
+	}
+	a.yt.renewing = id
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), ytResolveTimeout)
+		defer cancel()
+		stream, _, err := youtube.Resolve(ctx, id, nil)
+		return ytRenewedMsg{id: id, stream: stream, err: err}
+	}
+}
+
+// receiveYTRenewed takes the video to the quality its new stream was for,
+// which may have changed meanwhile.
+func (a *App) receiveYTRenewed(msg ytRenewedMsg) tea.Cmd {
+	if msg.id != a.yt.renewing {
+		return nil // it is not needed anymore
+	}
+	a.yt.renewing = ""
+	if a.yt.pending != nil || a.yt.player.Status().Video.ID != msg.id {
+		return nil // another video was chosen
+	}
+	if msg.err != nil {
+		a.setNotice("YouTube: " + msg.err.Error())
+		return nil
+	}
+	a.yt.player.Renew(msg.stream)
+	if q, auto := a.videoQuality(); !auto || q > a.yt.status.Quality {
+		a.yt.player.SetQuality(q)
+	}
+	return a.refreshYouTube()
 }
 
 func qualityLabel(q youtube.Quality, auto bool) string {
@@ -673,8 +760,7 @@ func (a *App) toggleFullVideo(animate bool) tea.Cmd {
 	if !animate || a.layout.tooSmall() {
 		a.yt.anim = videoTransition{}
 		a.relayout()
-		a.raiseVideoQuality()
-		return nil
+		return a.raiseVideoQuality()
 	}
 	// Turned around halfway: it goes back from where it is.
 	a.yt.anim = videoTransition{active: true, from: box, fromPic: pic, start: time.Now()}
@@ -688,10 +774,11 @@ func (a *App) toggleFullVideo(animate bool) tea.Cmd {
 // raiseVideoQuality takes a video at the automatic quality up to the one the
 // whole body needs, from where it is. It does not go down on the way back,
 // which would stop the video again.
-func (a *App) raiseVideoQuality() {
+func (a *App) raiseVideoQuality() tea.Cmd {
 	if q, auto := a.videoQuality(); a.fullVideo() && auto && a.yt.status.Active() && q > a.yt.status.Quality {
-		a.yt.player.SetQuality(q)
+		return a.setVideoQuality(q)
 	}
+	return nil
 }
 
 // videoTransition is the video growing to the whole body, or shrinking back
@@ -718,8 +805,7 @@ func (a *App) stepVideoAnim() tea.Cmd {
 	if a.yt.anim.p >= 1 {
 		a.yt.anim = videoTransition{}
 		a.relayout() // the results take the rest of the column, or none of it
-		a.raiseVideoQuality()
-		return nil
+		return a.raiseVideoQuality()
 	}
 	a.placeVideo()
 	return videoAnimCmd()

@@ -52,6 +52,7 @@ func main() {
 	// Use alternate screen and mouse support (clicks and drags)
 	images := artwork.Supported()
 	app := ui.NewApp(0, 0, cfg, config.LoadHistory(), config.LoadFavorites(), config.LoadDJSets(), images, images && artwork.FilesSupported())
+	app.KeepVideos()
 	if musicErr != nil {
 		app.MusicFailed(musicErr)
 	}

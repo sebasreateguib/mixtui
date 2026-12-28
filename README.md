@@ -110,6 +110,7 @@ https://github.com/user-attachments/assets/993130d4-4115-4268-8582-1cb74ca758a2
 - **Most replayed parts** — the progress bar shows the video's heatmap, where it has one
 - **Now Playing** — the thumbnail, cropped square like an album cover, with the channel, subscribers, views, likes and upload date
 - **Quick to start again** — the streams of the latest videos are kept while they work, so playing one again starts at once
+- **Instant pause and seek** — a video is saved to a temporary cache while it plays, so moving through it or playing it again does not wait for the network. It keeps the latest ones, up to 1 GB, and removes the rest by itself; videos over 250 MB, such as concerts, are streamed instead
 - **Works with Bluetooth headphones** — the sound keeps playing on AirPods after a pause, a seek or a change of quality
 - **A loader that knows** — while a video starts, a bar shows the step it is at and about how long is left; the estimate learns from your own connection
 
@@ -387,7 +388,7 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
     ├── musicwatch/          # Announcements of Music when it changes tracks
     ├── radio/               # Station directory (Radio Browser), streams and playback
     ├── tempfile/            # Temporary files, and cleanup of those a crash left
-    ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), thumbnails
+    ├── youtube/             # YouTube search (yt-dlp), playback (ffmpeg), video cache, thumbnails
     └── ui/                  # TUI layout and rendering
         ├── app.go           # Main Bubble Tea model (Update loop, View)
         ├── keys.go          # Keybindings
@@ -405,6 +406,8 @@ To select text with the mouse, hold `Shift` while dragging (`Option` in iTerm2).
 ```
 
 Preferences, and the list the player was last playing, are stored in `~/Library/Application Support/mixtui/config.json`, and the favorite stations next to it, in `radio_favorites.json`, and the sets of the Super DJ, in `dj_sets.json`. The animated covers are kept in `~/Library/Caches/mixtui/covers`, up to 200 MB.
+
+The YouTube videos played lately are kept in `~/Library/Caches/mixtui/videos`, up to 1 GB: the ones not played for the longest are removed first, and one you leave before it has arrived whole is not kept. To change the limit, set `"video_cache_mb"` in `config.json` while mixtui is closed, for example `"video_cache_mb": 500`; `0` turns the cache off and empties it. The folder can be deleted at any time.
 
 Run the tests with:
 

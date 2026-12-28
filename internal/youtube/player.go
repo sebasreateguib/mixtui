@@ -73,6 +73,7 @@ type Event struct {
 type Player struct {
 	onFrame func(pix []byte, w, h int)
 	events  chan Event
+	store   *Store // nil when the videos are not saved
 
 	mu        sync.Mutex
 	video     Video
@@ -93,6 +94,13 @@ type Player struct {
 // what it keeps.
 func NewPlayer(onFrame func(pix []byte, w, h int)) *Player {
 	return &Player{onFrame: onFrame, events: make(chan Event, 8), volume: 80, quality: Qualities[0]}
+}
+
+// UseStore saves the videos played from now on in s.
+func (p *Player) UseStore(s *Store) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.store = s
 }
 
 // Events delivers what happens to the playback by itself.
@@ -177,6 +185,7 @@ func (p *Player) Stop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.kill()
+	p.store.leave()
 	p.state = Stopped
 	p.video, p.stream, p.offset = Video{}, Stream{}, 0
 }
@@ -212,10 +221,34 @@ func (p *Player) SetQuality(q Quality) {
 	}
 }
 
+// Expired reports whether playing at q needs a stream that stopped working: the
+// video plays from the disk, and only has another quality there.
+func (p *Player) Expired(q Quality) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	q = p.stream.limit(q)
+	if p.state == Stopped || q == p.quality || p.store.has(p.video.ID, p.stream, q) {
+		return false
+	}
+	expires := p.stream.Expiry()
+	return !expires.IsZero() && !time.Now().Before(expires)
+}
+
+// Renew replaces the stream of the current video with one that works, for the
+// next time it is opened.
+func (p *Player) Renew(s Stream) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state != Stopped {
+		p.stream = s
+	}
+}
+
 // start runs ffmpeg from p.offset. It is called with p.mu held.
 func (p *Player) start() error {
-	proc, err := startProcess(p.stream, p.offset, p.volume, p.quality, p.video.Live)
+	proc, err := startProcess(p.store.open(p.video, p.stream, p.quality), p.offset, p.volume, p.quality, p.video.Live)
 	if err != nil {
+		p.store.leave()
 		p.state = Stopped
 		return err
 	}
@@ -312,6 +345,7 @@ func (p *Player) read(proc *process) {
 		}
 		return
 	}
+	p.store.leave()
 	p.state = Stopped
 	if err != nil {
 		p.send(Event{Kind: Failed, Err: err, Refused: refused})
@@ -388,6 +422,7 @@ func startProcess(s Stream, from float64, volume int, q Quality, live bool) (*pr
 	cmd := exec.Command("ffmpeg", ffmpegArgs(s, from, volume, q, live)...)
 	cmd.ExtraFiles = []*os.File{soundW}
 	cmd.Stderr = stderr
+	cmd.Env = localEnv()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		soundR.Close()

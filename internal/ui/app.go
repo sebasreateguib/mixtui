@@ -791,7 +791,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.relayout()
 		a.resizeVisualizer()
 		if videoMoved {
-			a.raiseVideoQuality()
+			cmds = append(cmds, a.raiseVideoQuality())
 		}
 
 	case visualizerMsg:
@@ -924,6 +924,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ytResolvedMsg:
 		cmds = append(cmds, a.receiveYTResolved(msg))
+
+	case ytRenewedMsg:
+		cmds = append(cmds, a.receiveYTRenewed(msg))
 
 	case ytEventMsg:
 		cmds = append(cmds, a.receiveYTEvent(youtube.Event(msg)))

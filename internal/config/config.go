@@ -31,6 +31,11 @@ type Config struct {
 	// or empty to choose it from the size of the picture.
 	VideoQuality string `json:"video_quality,omitempty"`
 
+	// VideoCacheMB is the most room, in megabytes, that the YouTube videos
+	// played lately take on disk. 0 saves none, and without it there is a
+	// default (see youtube.Store).
+	VideoCacheMB *int `json:"video_cache_mb,omitempty"`
+
 	// VideoLoad is how long YouTube videos take to start, in seconds from each
 	// stage (see youtube.Estimates).
 	VideoLoad []float64 `json:"video_load,omitempty"`

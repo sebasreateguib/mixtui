@@ -277,6 +277,66 @@ func TestLivePlayback(t *testing.T) {
 	}
 }
 
+// TestLiveStore plays a real video through the store, and then again without
+// its URLs. It needs the same as TestLivePlayback.
+func TestLiveStore(t *testing.T) {
+	if os.Getenv("YOUTUBE_LIVE_TEST") == "" {
+		t.Skip("set YOUTUBE_LIVE_TEST=1 to run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	videos, err := Search(ctx, "get even slowed")
+	if err != nil || len(videos) == 0 {
+		t.Fatalf("Search: %v, %d results", err, len(videos))
+	}
+	v := videos[0]
+	stream, _, err := Resolve(ctx, v.ID, nil)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	frames := make(chan struct{}, 10000)
+	p := NewPlayer(func([]byte, int, int) { frames <- struct{}{} })
+	s := testStore(t, 1<<30)
+	p.UseStore(s)
+	p.SetVolume(0)
+
+	began := time.Now()
+	if err := p.Play(v, stream, 0, 720); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, p)
+	t.Logf("first frame after %v", time.Since(began))
+	for _, ok := s.Kept(v.ID, 720); !ok; _, ok = s.Kept(v.ID, 720) {
+		if time.Since(began) > time.Minute {
+			t.Fatal("not saved after a minute")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Logf("saved after %v: %d MB", time.Since(began), s.size(v.ID, kindSD)>>20)
+
+	began = time.Now()
+	if err := p.Seek(100); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, p)
+	t.Logf("moved in %v", time.Since(began))
+	for len(frames) > 0 {
+		<-frames
+	}
+	time.Sleep(2 * time.Second)
+	if n := len(frames); n < 40 || n > 2*maxFrameRate+10 {
+		t.Errorf("%d frames in ~2 s from the disk", n)
+	}
+	p.Stop()
+
+	gone := Stream{Video: "https://127.0.0.1:1/sd", Audio: "https://127.0.0.1:1/sound"}
+	if err := p.PlayKnown(v, gone, 60, 720); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, p)
+	p.Stop()
+}
+
 func waitStarted(t *testing.T, p *Player) {
 	t.Helper()
 	select {

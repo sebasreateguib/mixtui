@@ -16,14 +16,22 @@ import (
 // Name returns a path in the temporary directory: prefix, the pid, "-" and
 // rest. rest may hold a * for os.CreateTemp.
 func Name(prefix, rest string) string {
-	return filepath.Join(os.TempDir(), fmt.Sprintf("%s%d-%s", prefix, os.Getpid(), rest))
+	return NameIn(os.TempDir(), prefix, rest)
+}
+
+// NameIn is Name for another directory.
+func NameIn(dir, prefix, rest string) string {
+	return filepath.Join(dir, fmt.Sprintf("%s%d-%s", prefix, os.Getpid(), rest))
 }
 
 // RemoveStale deletes the files named with prefix by processes that are not
 // running anymore. Those of running ones are kept: several instances can share
 // the directory.
-func RemoveStale(prefix string) {
-	names, _ := filepath.Glob(filepath.Join(os.TempDir(), prefix+"*"))
+func RemoveStale(prefix string) { RemoveStaleIn(os.TempDir(), prefix) }
+
+// RemoveStaleIn is RemoveStale for another directory.
+func RemoveStaleIn(dir, prefix string) {
+	names, _ := filepath.Glob(filepath.Join(dir, prefix+"*"))
 	for _, name := range names {
 		rest := strings.TrimPrefix(filepath.Base(name), prefix)
 		digits, _, ok := strings.Cut(rest, "-")

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -410,6 +412,49 @@ func TestVideoStreamsAreKept(t *testing.T) {
 	a = send(t, a, ytEventMsg(youtube.Event{Kind: youtube.Failed, Err: errors.New("403 Forbidden")}))
 	if !strings.Contains(a.notice, "403") {
 		t.Fatal("a fresh stream that fails was tried again instead of showing the error")
+	}
+}
+
+// A video on the disk plays without asking YouTube, and one that fails is
+// removed from it.
+func TestVideosOnDisk(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp(t)
+	a.KeepVideos()
+	if a.yt.store == nil {
+		t.Fatal("no store")
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cache, "mixtui", "videos")
+	v := youtube.Video{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}
+	name := filepath.Join(dir, hex.EncodeToString([]byte(v.ID)))
+	stream := youtube.Stream{Video: "https://v.example/sd?expire=1", Audio: "https://v.example/sound?expire=1"}
+	data, _ := json.Marshal(youtube.Resolved{Stream: stream, Stats: models.VideoStats{Views: 42}})
+	for ext, content := range map[string][]byte{".json": data, ".sd.mp4": {1}, ".sound.mp4": {1}} {
+		if err := os.WriteFile(name+ext, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	msg, ok := a.resolveVideo(v, 7)().(ytResolvedMsg)
+	if !ok || !msg.cached || msg.stream != stream || msg.stats.Views != 42 {
+		t.Fatalf("the video on the disk was not used: %+v", msg)
+	}
+	a.yt.queue = []youtube.Video{v}
+	a.renewVideo()
+	if _, ok := a.keptVideo(v); ok {
+		t.Fatal("a video that does not play is still on the disk")
+	}
+
+	none := 0
+	a.config.VideoCacheMB = &none
+	a.yt.store = nil
+	a.KeepVideos()
+	if _, err := os.Stat(dir); a.yt.store != nil || !os.IsNotExist(err) {
+		t.Fatal("0 did not turn it off")
 	}
 }
 
