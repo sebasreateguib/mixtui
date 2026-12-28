@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sebasreateguib/mixtui/internal/models"
 	"github.com/sebasreateguib/mixtui/internal/ui/panels"
 	"github.com/sebasreateguib/mixtui/internal/youtube"
 )
@@ -38,7 +37,7 @@ func loadAnimCmd() tea.Cmd {
 // followLoad starts the loader when the video is not playing yet, and ends it
 // when it is, learning how long it took.
 func (a *App) followLoad(now time.Time) tea.Cmd {
-	if a.ytNowPlaying().State != models.StateLoading || !a.ytActive() {
+	if a.yt.pending == nil && a.yt.status.State != youtube.Loading {
 		load := a.yt.load
 		a.yt.load = youtube.Load{}
 		if !load.Active() || a.yt.status.State != youtube.Playing {
@@ -59,6 +58,18 @@ func (a *App) followLoad(now time.Time) tea.Cmd {
 	}
 	a.yt.loadMoves = true
 	return loadAnimCmd()
+}
+
+// reopenGrace is how long a video that is resumed or moved keeps its last frame
+// before the loader takes its place. From the disk it opens much sooner, and
+// the loader would only flash.
+const reopenGrace = time.Second
+
+// reopening reports whether the video that plays is being opened again, and has
+// not taken long: it is shown as if it were already playing.
+func (a App) reopening(now time.Time) bool {
+	return a.yt.pictured && a.yt.pending == nil && a.yt.status.State == youtube.Loading && a.yt.status.Retries == 0 &&
+		(!a.yt.load.Active() || a.yt.load.Elapsed(now) < reopenGrace.Seconds())
 }
 
 // stepLoad moves the loader to the current time.

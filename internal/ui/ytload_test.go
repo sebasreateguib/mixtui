@@ -149,3 +149,33 @@ func TestRefusedVideoIsAskedForAgain(t *testing.T) {
 		t.Error("the next video lost its chance")
 	}
 }
+
+// A video that is resumed or moved keeps its picture, and the loader only comes
+// when it takes long.
+func TestReopeningKeepsThePicture(t *testing.T) {
+	a := send(t, filledApp(t), press("y"))
+	v := youtube.Video{ID: "aaaaaaaaaaa", Title: "First video", Duration: 200}
+	a.yt.queue = []youtube.Video{v}
+	a.yt.status = youtube.Status{Video: v, State: youtube.Loading}
+	now := time.Now()
+	a.followLoad(now)
+	if a.reopening(now) || !strings.Contains(a.View(), "Opening the video") {
+		t.Fatal("no loader before the first frame")
+	}
+
+	a.yt.pictured = true
+	if s := a.View(); strings.Contains(s, "Opening the video") || !strings.Contains(s, "Playing") || strings.Contains(s, "Loading") {
+		t.Fatal("the loader flashes when the video is resumed")
+	}
+	if a.reopening(now.Add(reopenGrace)) {
+		t.Fatal("no loader for a video that takes long")
+	}
+	a.yt.status.Retries = 1
+	if a.reopening(now) {
+		t.Fatal("no loader while YouTube refuses the video")
+	}
+	a.yt.status.Retries = 0
+	if a.playVideo(a.yt.queue, 0); a.yt.pictured {
+		t.Fatal("another video starts with the picture of the previous one")
+	}
+}

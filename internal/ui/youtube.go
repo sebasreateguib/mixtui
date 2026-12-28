@@ -67,6 +67,7 @@ type ytState struct {
 	starting   string         // video the player has, until its first frame
 	fromCache  bool           // it was started from resolved
 	renewed    bool           // its stream was refused, and asked for again
+	pictured   bool           // a frame of the current video has been shown
 
 	load      youtube.Load // the video on its way to its first frame
 	loadMoves bool         // the frames of the loader are coming
@@ -170,7 +171,7 @@ func (a App) ytNowPlaying() models.NowPlaying {
 	case a.yt.pending != nil:
 		v = *a.yt.pending
 		st.Position = 0
-	case st.State == youtube.Playing:
+	case st.State == youtube.Playing || a.reopening(time.Now()):
 		state = models.StatePlaying
 	case st.State == youtube.Paused:
 		state = models.StatePaused
@@ -291,7 +292,7 @@ func (a *App) playVideo(queue []youtube.Video, index int) tea.Cmd {
 	a.showVideoQueue()
 	v := queue[index]
 	a.yt.pending = &v
-	a.yt.starting, a.yt.renewed = "", false
+	a.yt.starting, a.yt.renewed, a.yt.pictured = "", false, false
 	a.yt.resolveSeq++
 	stage := youtube.StageStart
 	if _, ok := a.keptVideo(v); ok {
@@ -418,7 +419,7 @@ func (a *App) renewVideo() tea.Cmd {
 	a.yt.resolved.Drop(v.ID)
 	a.yt.store.Forget(v.ID)
 	a.yt.pending = &v
-	a.yt.starting, a.yt.renewed = "", true
+	a.yt.starting, a.yt.renewed, a.yt.pictured = "", true, false
 	a.yt.resolveSeq++
 	a.yt.load.Restart(time.Now())
 	return tea.Batch(a.resolveVideo(v, a.yt.resolveSeq), a.refreshYouTube())
@@ -432,7 +433,7 @@ func (a *App) receiveYTEvent(e youtube.Event) tea.Cmd {
 	var cmd tea.Cmd
 	switch e.Kind {
 	case youtube.Started:
-		a.yt.starting = ""
+		a.yt.starting, a.yt.pictured = "", true
 	case youtube.Failed:
 		if id := a.yt.starting; id != "" && a.yt.index < len(a.yt.queue) && a.yt.queue[a.yt.index].ID == id &&
 			(a.yt.fromCache || e.Refused && !a.yt.renewed) {
